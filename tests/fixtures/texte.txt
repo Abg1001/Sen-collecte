@@ -1,0 +1,8 @@
+# Enquête marché
+## Vendeur
+Nom du vendeur :
+Type de produit :
+- Légumes
+- Poisson
+- Tissu
+Montant du loyer (FCFA) :

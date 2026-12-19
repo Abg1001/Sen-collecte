@@ -1,0 +1,1 @@
+ALTER ROLE sencollecte_app WITH LOGIN PASSWORD 'apppass123';
