@@ -19,6 +19,8 @@ le compte de sécurité restreint (RLS) et le Super Administrateur au premier d�
    | `DATABASE_URL` | URL PostgreSQL (étape 1) |
    | `SUPERADMIN_PASSWORD` | mot de passe provisoire du Super Administrateur (≥ 10 caractères) |
    | `APP_URL` | l'adresse finale, ex. `https://sen-collecte.vercel.app` |
+   | `LEGAL_OPERATOR`, `LEGAL_EMAIL`, `LEGAL_ADDRESS` | coordonnées de l'exploitant, affichées dans la politique de confidentialité (recommandé) |
+   | `REGISTRATION_OPEN` | `false` pour fermer l'inscription libre (facultatif) |
    | `GOOGLE_MAPS_API_KEY` | facultatif (Google Satellite) |
    | `ANTHROPIC_API_KEY` | facultatif (analyse IA des documents importés) |
 4. **Deploy**. Ouvrez l'adresse, connectez-vous avec `superadmin` + `SUPERADMIN_PASSWORD` ; le changement de mot de passe est imposé.
@@ -30,3 +32,5 @@ le compte de sécurité restreint (RLS) et le Super Administrateur au premier d�
 - Vercel limite le corps d'une requête à 4,5 Mo : les photos très lourdes ou documents importés > 4 Mo seront refusés.
 - Ne jamais utiliser `SEED_DEMO` ni les comptes `stage2026` en production.
 - Erreur « permission denied to set role » : corrigée dans cette version (le rôle est maintenant accordé automatiquement au compte de connexion).
+
+- Si la page affiche « This page couldn't load » et que les logs parlent de `mkdir 'data'` : aucune variable de base n'est vue par l'application. Vérifiez dans **Settings → Environment Variables** que `DATABASE_URL` existe pour **Production**, puis **Deployments → ⋯ → Redeploy** (une variable ajoutée après coup ne s'applique qu'au déploiement suivant).

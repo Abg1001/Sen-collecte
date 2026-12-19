@@ -1,4 +1,5 @@
 import { ClipboardCheck, MapPin, WifiOff } from "lucide-react";
+import Link from "next/link";
 import { ApiForm } from "@/components/client";
 
 export default function Login() {
@@ -20,6 +21,8 @@ export default function Login() {
           <ApiForm url="/api/v1/auth/login" submit="Se connecter" then="/dashboard" fields={[
             { name: "username", label: "Nom d'utilisateur", autoComplete: "username" },
             { name: "password", label: "Mot de passe", type: "password", autoComplete: "current-password" }]} />
+          <p className="mt-5 text-center text-sm text-gray-600">Pas encore de compte ? <Link href="/inscription" className="font-semibold text-brand-700 hover:underline">Créer mon espace</Link></p>
+          <p className="mt-2 text-center text-xs text-gray-500"><Link href="/" className="hover:underline">Accueil</Link> · <Link href="/confidentialite" className="hover:underline">Confidentialité</Link> · <Link href="/conditions" className="hover:underline">Conditions</Link></p>
         </div>
       </section>
     </main>

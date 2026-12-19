@@ -19,6 +19,13 @@
 | Analyses : graphiques de tous types, interprétations automatiques, croisements, cartes thématiques, rapport imprimable | Fait, testé |
 | Doublons, seuil de précision GPS à l'enregistrement, PDF natif, stockage objet | À faire |
 
+## Accueil public, espaces personnels et projets (v1.1)
+- `/` : page d'accueil publique ; `/inscription` : toute personne peut créer son propre espace (groupe indépendant, administrateur de son espace). Fermable avec `REGISTRATION_OPEN=false`.
+- `/projets` : un administrateur crée des projets d'étude (7 types) avec des modèles de formulaires proposés ou un formulaire libre, et déclare la nature des données (personnelles, sensibles).
+- `/confidentialite` et `/conditions` : politique de confidentialité et conditions d'utilisation ; l'acceptation est enregistrée à l'inscription. Renseignez `LEGAL_OPERATOR`, `LEGAL_EMAIL`, `LEGAL_ADDRESS`.
+- Super Administrateur : onglets « Projets » (tous les projets, décisions conforme / en examen / suspendre / archiver / réactiver, motivées et journalisées) et « Espaces personnels ».
+- Migrations 007 et 008 : ajouts uniquement, aucune table existante modifiée.
+
 ## Installation locale (sans PostgreSQL)
 
 Prérequis : Node.js 22 ou plus. **Aucun fichier .env et aucun mot de passe de base de données.**

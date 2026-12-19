@@ -1,5 +1,5 @@
 "use client";
-import { BarChart3, Building2, ClipboardCheck, Download, FileText, History, KeyRound, LayoutDashboard, LogOut, Map, MapPinned, Menu, Users, UsersRound, X } from "lucide-react";
+import { BarChart3, Building2, ClipboardCheck, Download, FileText, FolderKanban, History, KeyRound, LayoutDashboard, LogOut, Map, MapPinned, Menu, UserSquare2, Users, UsersRound, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -13,6 +13,7 @@ const SECTIONS = [
     { href: "/analyses", label: "Analyses", icon: BarChart3, roles: ALL },
   ] },
   { title: "Collecte", items: [
+    { href: "/projets", label: "Projets", icon: FolderKanban, roles: ALL },
     { href: "/formulaires", label: "Formulaires", icon: FileText, roles: ALL },
     { href: "/zones", label: "Zones", icon: MapPinned, roles: ALL },
     { href: "/enquetes", label: "Vérification", icon: ClipboardCheck, roles: ALL },
@@ -21,6 +22,7 @@ const SECTIONS = [
   { title: "Administration", items: [
     { href: "/communes", label: "Communes", icon: Building2, roles: ["super_admin"] as Role[] },
     { href: "/groups", label: "Groupes", icon: UsersRound, roles: ["super_admin"] as Role[] },
+    { href: "/espaces", label: "Espaces personnels", icon: UserSquare2, roles: ["super_admin"] as Role[] },
     { href: "/users", label: "Équipe et comptes", icon: Users, roles: ALL },
     { href: "/journal", label: "Journal", icon: History, roles: ALL },
     { href: "/password", label: "Mon mot de passe", icon: KeyRound, roles: ALL },

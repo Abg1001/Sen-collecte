@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import pg from "pg";
 import { openEmbedded } from "./embedded.mjs";
 import { cleanUrl } from "./migrate-pg.mjs";
+import { dbUrl } from "./db-url.mjs";
 
 type Result = { rows: any[]; rowCount: number | null };
 export type Db = { query: (text: string, params?: unknown[]) => Promise<Result> };
@@ -10,7 +11,11 @@ export const sha256 = (s: string) => crypto.createHash("sha256").update(s).diges
 const g = globalThis as unknown as { senPool?: pg.Pool; senUser?: string; senMem?: ReturnType<typeof openEmbedded>; senQueue?: Promise<unknown> };
 
 /** Sans DATABASE_URL : base intégrée dans le dossier « data ». Avec DATABASE_URL : PostgreSQL externe. */
-export const usesExternalDb = () => !!process.env.DATABASE_URL;
+export const usesExternalDb = () => {
+  if (dbUrl()) return true;
+  if (process.env.VERCEL) throw new Error("Aucune base de données configurée : ajoutez DATABASE_URL dans Vercel (Settings > Environment Variables), puis redéployez.");
+  return false;
+};
 
 /** Toute requête passe par ici : une transaction portant le jeton de session, lu par les politiques RLS. */
 export async function withDb<T>(token: string | undefined, fn: (db: Db) => Promise<T>): Promise<T> {
@@ -40,8 +45,8 @@ export async function withDb<T>(token: string | undefined, fn: (db: Db) => Promi
   }
 
   if (!g.senPool) {
-    g.senPool = new pg.Pool({ connectionString: cleanUrl(process.env.DATABASE_URL!), max: process.env.VERCEL ? 3 : 10 });
-    g.senUser = decodeURIComponent(new URL(process.env.DATABASE_URL!).username);
+    g.senPool = new pg.Pool({ connectionString: cleanUrl(dbUrl()), max: process.env.VERCEL ? 3 : 10 });
+    g.senUser = decodeURIComponent(new URL(dbUrl()).username);
   }
   const client = await g.senPool.connect();
   try {
