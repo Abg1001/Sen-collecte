@@ -1,5 +1,5 @@
 "use client";
-import { Bell, KeyRound, LogOut, ShieldCheck, AlertTriangle, ArrowLeft, CalendarCheck, CheckCircle2, ChevronRight, CloudUpload, FileText, ListChecks, Map as MapIcon, Plus, RefreshCw, Trash2, UserRound, Wifi, WifiOff } from "lucide-react";
+import { Bell, KeyRound, LogOut, ShieldCheck, AlertTriangle, ArrowLeft, CalendarCheck, CheckCircle2, ChevronRight, CloudUpload, FileText, ListChecks, Map as MapIcon, PenLine, Plus, RefreshCw, Trash2, UserRound, Wifi, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GEO_TYPES, MEDIA_TYPES, display, sectionKey, validate, type Answers, type Media } from "@/lib/form";
 import { openStore, uuid, type Downloaded, type Draft, type Stored } from "@/lib/local";
@@ -10,6 +10,9 @@ import { Empty, Status } from "./ui";
 import { MapView } from "./map";
 import { beep, GuardBanner, GuardOverlay, useZoneGuard, type Guard } from "./zone-guard";
 import { zoneAt, type ZoneShape } from "@/lib/geo";
+import { check, fmtArea, fmtLen, KIND_LABEL, measure, type Captured, type GeometryKind, type Vertex } from "@/lib/geometry";
+import { AgentMap } from "./agent-map";
+import { GeometryCapture } from "./geometry-capture";
 
 type Sent = { id: string; clientUuid: string; status: string; collectedAt: string; title: string; comment?: string; lat?: number | null; lng?: number | null };
 type Notif = { id: string; kind: string; title: string; body: string; createdAt: string; read: boolean };
@@ -122,13 +125,14 @@ export function Collect({ userId, name, group }: { userId: string; name: string;
     await store!.put("drafts", { ...draft, updatedAt: new Date().toISOString() });
     await reload();
   }
-  function start(form: Downloaded) {
+  function start(form: Downloaded, geometry?: Captured) {
     if (guard.blocked) { setNotice({ text: "Collecte bloquée : vous devez être dans votre zone d'intervention.", bad: true }); return; }
     const answers: Answers = {};
     for (const q of form.definition.sections.flatMap((s) => s.questions))
       if (q.type === "auto_id") answers[q.name] = `${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${uuid().slice(0, 8).toUpperCase()}`;
-    const draft: Draft = { clientUuid: uuid(), formId: form.formId, versionId: form.versionId, definition: form.definition, answers, collectedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), state: "draft" };
+    const draft: Draft = { clientUuid: uuid(), formId: form.formId, versionId: form.versionId, definition: form.definition, answers, collectedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), state: "draft", ...(geometry ? { geometry } : {}) };
     setCurrent(draft);
+    if (geometry) store!.put("drafts", draft).then(reload).catch(() => {});
     getPosition().then((location) => {
       setCurrent((c) => (c?.clientUuid === draft.clientUuid ? { ...c, location } : c));
     }).catch(() => {});
@@ -147,7 +151,8 @@ export function Collect({ userId, name, group }: { userId: string; name: string;
     try {
       const full = await api(`/api/v1/collect/submissions/${s.id}`);
       setCurrent({ clientUuid: s.clientUuid, formId: full.form_id, versionId: full.form_version_id, definition: full.definition, answers: full.answers,
-        collectedAt: full.collected_at, updatedAt: new Date().toISOString(), state: "draft", correction: s.comment ?? "" });
+        collectedAt: full.collected_at, updatedAt: new Date().toISOString(), state: "draft", correction: s.comment ?? "",
+        ...(full.geometry ? { geometry: { kind: full.geometry.kind, vertices: full.geometry.vertices } } : {}) });
     } catch { setNotice({ text: "Connexion nécessaire pour ouvrir une enquête à corriger.", bad: true }); }
     setBusy("");
   }
@@ -163,7 +168,7 @@ export function Collect({ userId, name, group }: { userId: string; name: string;
       try {
         const used = JSON.stringify(d.answers);
         await api("/api/v1/collect/submissions", "POST", {
-          clientUuid: d.clientUuid, formId: d.formId, versionId: d.versionId, collectedAt: new Date(d.collectedAt).toISOString(), answers: d.answers, location: d.location ?? null,
+          clientUuid: d.clientUuid, formId: d.formId, versionId: d.versionId, collectedAt: new Date(d.collectedAt).toISOString(), answers: d.answers, location: d.location ?? null, geometry: d.geometry ?? null,
           media: await Promise.all(own.filter((f) => used.includes(f.id)).map(async (f) => ({ id: f.id, name: f.name, mime: f.mime, data: await toBase64(f.blob) }))),
         });
         for (const f of own) await store!.remove("files", f.id);
@@ -181,7 +186,7 @@ export function Collect({ userId, name, group }: { userId: string; name: string;
     if (done) setNotice({ text: `${done} enquête(s) envoyée(s) à votre administrateur.` });
   }
 
-  if (current) return <Editor key={current.clientUuid} guard={guard} draft={current} files={media} onSave={save} onClose={(d) => { setCurrent(undefined); if (d?.state === "ready") setTab("day"); }} />;
+  if (current) return <Editor key={current.clientUuid} guard={guard} zones={zones} draft={current} files={media} onSave={save} onClose={(d) => { setCurrent(undefined); if (d?.state === "ready") setTab("day"); }} />;
 
   const ready = drafts.filter((d) => d.state === "ready");
   const fix = sent.filter((s) => (s.status === "to_correct" || s.status === "rejected") && !drafts.some((d) => d.clientUuid === s.clientUuid));
@@ -247,6 +252,7 @@ export function Collect({ userId, name, group }: { userId: string; name: string;
 
         {tab === "day" && <>
           <Head title="Ma journée" sub="Revoyez chaque enquête sous réserve, puis envoyez-les toutes à votre administrateur." />
+          {guard.limited && guard.blocked && drafts.some((d) => d.state === "ready") && <p role="status" className="rounded-2xl border border-brand-500/30 bg-brand-50 p-3 text-sm">Vous êtes hors de votre zone : la nouvelle collecte est bloquée, mais vous pouvez <strong>envoyer vos enquêtes déjà terminées</strong>.</p>}
           {drafts.length === 0 && (
             <Empty icon={ListChecks} title="Rien en attente">
               <ol className="mx-auto mt-2 max-w-xs space-y-2 text-left">{["Collectez vos enquêtes, même sans réseau", "Revoyez-les en fin de journée", "Envoyez-les toutes d'un seul geste"].map((t, i) => <li key={t} className="flex items-center gap-3"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-bold text-brand-800">{i + 1}</span>{t}</li>)}</ol>
@@ -265,14 +271,15 @@ export function Collect({ userId, name, group }: { userId: string; name: string;
         </>}
 
         {tab === "map" && <>
-          <Head title="Ma zone" sub="Vos limites d'intervention et votre position en direct." />
-          {zones.length === 0 ? <Empty icon={MapIcon} title="Aucune zone attribuée">Votre administrateur peut définir vos zones d'intervention depuis son espace : vous serez prévenu ici.</Empty> : <>
-            <div className="flex flex-wrap gap-2">{zones.filter((z) => z.kind === "zone").map((z) => <span key={z.id} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 text-sm font-medium shadow-xs"><i className="h-2.5 w-2.5 rounded-full" style={{ background: z.color }} />{z.name}</span>)}</div>
-            <MapView height="58vh" zones={zones} me={pos ?? guard.pos} fitKey={`${zones.length}`}
-              pins={sent.filter((s) => s.lat != null && s.lng != null).map((s) => ({ lat: s.lat!, lng: s.lng!, label: `${s.title}`, color: s.status === "approved" ? "#0c7a52" : s.status === "rejected" ? "#c0392b" : s.status === "to_correct" ? "#e6a017" : "#1d6fd0" }))} />
-            <div className="flex flex-wrap gap-3 text-xs text-gray-600">{[["#1d6fd0", "En vérification"], ["#0c7a52", "Validée"], ["#e6a017", "À corriger"], ["#c0392b", "Non validée"]].map(([c, l]) => <span key={l} className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full" style={{ background: c }} />{l}</span>)}</div>
-            <p className="text-xs text-gray-500">Les limites restent affichées hors connexion ; le fond de carte demande du réseau.</p>
-          </>}
+          <Head title="Carte" sub="Votre position, vos limites, la géométrie des enquêtes et l'itinéraire." />
+          {zones.length > 0 && <div className="flex flex-wrap gap-2">{zones.filter((z) => z.kind === "zone").map((z) => <span key={z.id} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 text-sm font-medium shadow-xs"><i className="h-2.5 w-2.5 rounded-full" style={{ background: z.color }} />{z.name}</span>)}</div>}
+          <AgentMap zones={zones} pos={pos ?? guard.pos} forms={forms} drafts={drafts}
+            onLocate={() => { getPosition().then((p) => setPos({ lat: p.lat, lng: p.lng, accuracy: p.accuracy ?? 0 })).catch((e) => setNotice({ text: (e as Error).message, bad: true })); }}
+            onNewWithGeometry={(form, kind, vertices) => start(form, { kind, vertices })}
+            onEditGeometry={async (d, vertices) => { const next: Draft = { ...d, geometry: { kind: d.geometry!.kind, vertices }, state: "draft", updatedAt: new Date().toISOString() }; await store!.put("drafts", next); await reload(); setCurrent(next); }}
+            pins={sent.filter((s) => s.lat != null && s.lng != null).map((s) => ({ lat: s.lat!, lng: s.lng!, label: `${s.title}`, color: s.status === "approved" ? "#0c7a52" : s.status === "rejected" ? "#c0392b" : s.status === "to_correct" ? "#e6a017" : "#1d6fd0" }))} />
+          <div className="flex flex-wrap gap-3 text-xs text-gray-600">{[["#1d6fd0", "En vérification"], ["#0c7a52", "Validée"], ["#e6a017", "À corriger"], ["#c0392b", "Non validée"]].map(([c, l]) => <span key={l} className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full" style={{ background: c }} />{l}</span>)}</div>
+          <p className="text-xs text-gray-500">Les limites restent affichées hors connexion ; le fond de carte et l'itinéraire demandent du réseau.</p>
         </>}
 
         {tab === "sent" && <>
@@ -328,13 +335,15 @@ export function Collect({ userId, name, group }: { userId: string; name: string;
   );
 }
 
-function Editor({ guard, draft: initial, files, onSave, onClose }: { guard: Guard; draft: Draft; files: Files; onSave: (d: Draft) => Promise<void>; onClose: (d?: Draft) => void }) {
+function Editor({ guard, zones, draft: initial, files, onSave, onClose }: { guard: Guard; zones: ZoneShape[]; draft: Draft; files: Files; onSave: (d: Draft) => Promise<void>; onClose: (d?: Draft) => void }) {
   const [draft, setDraft] = useState(initial);
   const [step, setStep] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState(false);
   const [failure, setFailure] = useState("");
+  const [capturing, setCapturing] = useState(false);
   const def = draft.definition;
+  const setting = def.geometry ?? undefined;
   const last = step === def.sections.length - 1;
   const onChange = useCallback((answers: Answers) => { setTouched(true); setErrors({}); setDraft((d) => ({ ...d, answers, state: "draft", error: undefined })); }, []);
   // la position initiale peut arriver après l'ouverture
@@ -353,7 +362,11 @@ function Editor({ guard, draft: initial, files, onSave, onClose }: { guard: Guar
     if (Object.keys(found).length) return scrollToError();
     setStep(step + 1); scrollTo(0, 0);
   }
+  const saveGeometry = (vertices: Vertex[], kind: GeometryKind) => { setTouched(true); setCapturing(false); setDraft((d) => ({ ...d, geometry: { kind, vertices }, state: "draft", error: undefined })); };
   async function finish() {
+    if (setting?.required && !draft.geometry) { setFailure("La géométrie d'étude est obligatoire : relevez-la avant de mettre sous réserve."); setCapturing(true); return; }
+    if (draft.geometry) { const bad = check(draft.geometry, setting); if (bad) { setFailure(bad); setCapturing(true); return; } }
+    setFailure("");
     for (let i = 0; i < def.sections.length; i++) {
       const found = validate(def, draft.answers, i);
       if (Object.keys(found).length) { setStep(i); setErrors(found); return scrollToError(); }
@@ -369,19 +382,29 @@ function Editor({ guard, draft: initial, files, onSave, onClose }: { guard: Guar
 
   return (
     <div className="mx-auto min-h-screen max-w-lg pb-28">
-      {draft.correction === undefined && <GuardOverlay guard={guard} onLeave={close} />}
+      {/* seul un travail en cours est bloqué hors zone : une enquête terminée (sous réserve) ou à corriger reste consultable et envoyable */}
+      {draft.correction === undefined && initial.state !== "ready" && !capturing && <GuardOverlay guard={guard} onLeave={close} />}
       <header className="contours sticky top-0 z-10 px-4 py-3 text-white">
         <div className="flex items-center gap-3"><button aria-label="Retour" onClick={close} className="cursor-pointer"><ArrowLeft /></button>
           <p className="mr-auto truncate font-semibold">{def.title}</p><span className="text-xs">{step + 1}/{def.sections.length}</span></div>
         <div className="mt-2 h-1.5 rounded-full bg-white/20"><div className="h-1.5 rounded-full bg-sun transition-all" style={{ width: `${((step + 1) / def.sections.length) * 100}%` }} /></div>
       </header>
       <main className="space-y-3 p-4">
+        {(setting || draft.geometry) && (() => { const kind = (draft.geometry?.kind ?? setting?.kind)!, m = draft.geometry ? measure(draft.geometry) : null; return (
+          <div data-testid="geometry-bar" className={`flex items-center gap-3 rounded-2xl border p-3 text-sm ${draft.geometry ? "border-brand-500/30 bg-brand-50" : setting?.required ? "border-amber-300 bg-amber-50" : "border-line bg-white"}`}>
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-700 text-white"><PenLine size={18} /></span>
+            <span className="mr-auto min-w-0"><strong className="block">{KIND_LABEL[kind]}{setting?.required ? " · obligatoire" : ""}</strong>
+              <span className="text-xs text-gray-600">{draft.geometry ? `${draft.geometry.vertices.length} point(s)${m?.areaM2 != null ? ` · ${fmtArea(m.areaM2)}` : ""}${m?.lengthM != null ? ` · ${fmtLen(m.lengthM)}` : ""}${m?.accuracyMean != null ? ` · ± ${m.accuracyMean} m` : ""}` : "À relever avant, pendant ou après le questionnaire"}</span></span>
+            <button className="btn-light shrink-0" onClick={() => setCapturing(true)}>{draft.geometry ? "Modifier" : "Relever"}</button>
+          </div>); })()}
         {draft.correction !== undefined && <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm"><strong>À corriger :</strong> {draft.correction}</p>}
         {failure && <p role="alert" className="text-sm font-medium text-red-700">{failure}</p>}
         {step === 0 && def.instructions && <p className="rounded-xl bg-blue-50 p-3 text-sm whitespace-pre-line text-blue-900">{def.instructions}</p>}
         <Runner definition={def} answers={draft.answers} onChange={onChange} files={files} errors={errors} only={step} />
         {Object.keys(errors).length > 0 && <p role="alert" className="text-sm font-medium text-red-700">{Object.keys(errors).length} réponse(s) à compléter.</p>}
       </main>
+      {capturing && (setting || draft.geometry) && <GeometryCapture kind={(draft.geometry?.kind ?? setting?.kind)!} initial={draft.geometry?.vertices} maxAccuracy={setting?.maxAccuracy} zones={zones} title={def.title}
+        onCancel={() => setCapturing(false)} onSave={(v) => saveGeometry(v, (draft.geometry?.kind ?? setting?.kind)!)} />}
       <footer className="fixed inset-x-0 bottom-0 mx-auto flex max-w-lg gap-2 border-t border-gray-200 bg-white p-3">
         <button className="btn-light flex-1" disabled={step === 0} onClick={() => { setErrors({}); setStep(step - 1); scrollTo(0, 0); }}>Précédent</button>
         {last ? <button className="btn flex-[2]" onClick={finish}><CheckCircle2 size={17} />Mettre sous réserve</button> : <button className="btn flex-[2]" onClick={next}>Suivant<ChevronRight size={17} /></button>}

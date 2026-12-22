@@ -2,7 +2,7 @@ import { z } from "zod";
 import { fail, HttpError, notFound } from "@/lib/api";
 import { currentMe, sessionToken } from "@/lib/auth";
 import { withDb } from "@/lib/db";
-import { collect, fileBase, toCsv, toGeoJson, toGeoPackage, toShapefile, toXlsx, toZip } from "@/lib/exports";
+import { collect, fileBase, toCsv, toGeoJson, toGeoPackage, shapefileFiles, toXlsx, toZip } from "@/lib/exports";
 import JSZip from "jszip";
 
 const query = z.object({
@@ -37,8 +37,8 @@ export async function GET(req: Request) {
         case "geojson": data = toGeoJson(d); break;
         case "gpkg": data = await toGeoPackage(d); break;
         case "shp": {
-          const s = toShapefile(d), z = new JSZip();
-          for (const [ext, v] of [["shp", s.shp], ["shx", s.shx], ["dbf", s.dbf], ["prj", s.prj], ["cpg", s.cpg]] as const) z.file(`soumissions.${ext}`, v);
+          const z = new JSZip();
+          for (const f of shapefileFiles(d)) z.file(f.name, f.data);
           data = await z.generateAsync({ type: "nodebuffer" }); name = `${base}_shapefile.zip`; break;
         }
         default: data = await toZip(d, withMedia); name = `${base}_complet.zip`;

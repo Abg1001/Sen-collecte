@@ -20,6 +20,7 @@ export const definitionSchema = z.object({
   title: z.string().trim().min(1, "Donnez un titre au formulaire").max(200),
   description: short.nullish().transform((v) => v ?? undefined),
   instructions: z.string().max(5000).nullish().transform((v) => v ?? undefined),
+  geometry: z.object({ kind: z.enum(["point", "line", "polygon"]), required: z.boolean().default(false), maxAccuracy: z.number().min(0.1).max(1000).nullish().transform((v) => v ?? undefined) }).nullish().transform((v) => v ?? undefined),
   sections: z.array(z.object({ title: z.string().max(300).default("Section"), code: z.string().max(12).optional(), repeatable: z.boolean().optional(), questions: z.array(question).max(500) })).max(100),
 });
 

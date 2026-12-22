@@ -125,6 +125,20 @@ export function Builder({ id, initial, status, published, version, template, sup
           <div className="card space-y-2 border-t-4 border-t-brand-700">
             <input aria-label="Titre du formulaire" className="input text-xl font-bold" value={def.title} onChange={(e) => change((d) => { d.title = e.target.value; })} />
             <textarea aria-label="Instructions aux enquêteurs" className="input text-sm" rows={2} placeholder="Instructions destinées aux enquêteurs" value={def.instructions ?? ""} onChange={(e) => change((d) => { d.instructions = e.target.value; })} />
+            <div className="rounded-xl border border-line bg-surface p-3 text-sm" data-testid="geometry-setting">
+              <p className="font-semibold">Géométrie d'étude</p>
+              <p className="mb-2 text-xs text-gray-500">Ce que l'enquêteur relève sur le terrain avec chaque enquête : un point (centroïde), une ligne ou un polygone (bâti, parcelle, bornes). Il peut le faire avant, pendant ou après le questionnaire.</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <select aria-label="Type de géométrie" className="input w-auto" value={def.geometry?.kind ?? ""} onChange={(e) => change((d) => { d.geometry = e.target.value ? { kind: e.target.value as "point" | "line" | "polygon", required: d.geometry?.required ?? false, maxAccuracy: d.geometry?.maxAccuracy } : null; })}>
+                  <option value="">Aucune géométrie</option><option value="point">Point (centroïde)</option><option value="line">Ligne (tracé)</option><option value="polygon">Polygone (bâti, parcelle, bornes)</option>
+                </select>
+                {def.geometry && <>
+                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={def.geometry.required} onChange={(e) => change((d) => { d.geometry!.required = e.target.checked; })} />Obligatoire</label>
+                  <label className="flex items-center gap-1.5">Précision max (m)<input type="number" min={0.1} step={0.1} className="input w-24" aria-label="Précision maximale en mètres" placeholder="ex. 2" value={def.geometry.maxAccuracy ?? ""} onChange={(e) => change((d) => { d.geometry!.maxAccuracy = e.target.value === "" ? undefined : Number(e.target.value); })} /></label>
+                </>}
+              </div>
+              {def.geometry && <p className="mt-2 text-xs text-amber-800">Le GPS d'un téléphone est précis à quelques mètres. Pour 0 à 2 m, utilisez un récepteur GNSS externe ou placez les bornes sur l'image satellite.</p>}
+            </div>
           </div>
 
           {picked.length > 0 && (

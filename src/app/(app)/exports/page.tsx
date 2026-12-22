@@ -5,7 +5,7 @@ import { Download } from "lucide-react";
 
 export default async function Exports() {
   const { data } = await page(["super_admin", "group_admin"], async (db) => ({
-    forms: (await db.query(`SELECT f.id, f.title, t.name AS "group", (SELECT count(*)::int FROM submissions s WHERE s.form_id = f.id) AS n
+    forms: (await db.query(`SELECT f.id, f.title, t.name AS "group", (SELECT count(*)::int FROM submissions s WHERE s.deleted_at IS NULL AND s.form_id = f.id) AS n
       FROM forms f LEFT JOIN tenants t ON t.id = f.tenant_id WHERE f.tenant_id IS NOT NULL ORDER BY f.title`)).rows,
     agents: (await db.query("SELECT id, full_name AS name, tenant_id FROM users WHERE role='agent' ORDER BY full_name")).rows,
   }));

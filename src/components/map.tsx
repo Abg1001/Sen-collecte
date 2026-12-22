@@ -8,14 +8,14 @@ type Props = {
   pins?: Pin[]; cells?: Cell[]; zoneFills?: Record<string, { color: string; label: string }>; zones?: ZoneShape[]; selectedZone?: string; onZoneClick?: (id: string) => void;
   draft?: [number, number][]; // [lat, lng] en cours de dessin
   me?: { lat: number; lng: number; accuracy?: number | null } | null; track?: [number, number][];
-  onPick?: (lat: number, lng: number) => void; height?: number | string; fitKey?: string; className?: string;
+  onPick?: (lat: number, lng: number) => void; focus?: { n: number; points: [number, number][] }; height?: number | string; fitKey?: string; className?: string;
 };
 
 let cfg: Promise<{ google: boolean }> | undefined;
 const baseConfig = () => (cfg ??= fetch("/api/v1/map/config").then((r) => (r.ok ? r.json() : { google: false })).catch(() => ({ google: false })));
 
 /** Carte OpenStreetMap avec zones, points, position de l'utilisateur et dessin d'un polygone. */
-export function MapView({ pins = [], cells = [], zoneFills, zones = [], selectedZone, onZoneClick, draft, me, track, onPick, height = 280, fitKey, className = "" }: Props) {
+export function MapView({ pins = [], cells = [], zoneFills, zones = [], selectedZone, onZoneClick, draft, me, track, onPick, focus, height = 280, fitKey, className = "" }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const st = useRef<{ L: any; map: any; zones: any; pins: any; draft: any; me: any } | null>(null);
   const latest = useRef({ cells, zoneFills, pins, zones, selectedZone, onZoneClick, draft, me, track, onPick, fitKey });
@@ -121,6 +121,14 @@ export function MapView({ pins = [], cells = [], zoneFills, zones = [], selected
     });
     return () => { dead = true; st.current?.map.remove(); st.current = null; fitted.current = ""; };
   }, []);
+  const focused = useRef(0);
+  useEffect(() => {
+    const s = st.current;
+    if (!s || !focus || focus.n === focused.current || !focus.points.length) return;
+    focused.current = focus.n;
+    if (focus.points.length === 1) s.map.setView(focus.points[0], Math.max(s.map.getZoom(), 17));
+    else s.map.fitBounds(focus.points, { padding: [30, 30], maxZoom: 18 });
+  }, [focus?.n, focus?.points.length]);
   useEffect(draw, [JSON.stringify([pins, cells, zoneFills, zones.map((z) => [z.id, z.color, z.name]), selectedZone, draft, me, track, fitKey])]);
   return <div ref={box} style={{ height }} className={`w-full overflow-hidden rounded-2xl border border-gray-200 bg-[#e6ede8] ${className}`} />;
 }

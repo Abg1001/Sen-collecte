@@ -11,7 +11,7 @@ export default async function Groups() {
       (SELECT count(*)::int FROM users u WHERE u.tenant_id = t.id AND u.role = 'agent') AS agents,
       (SELECT count(*)::int FROM users u WHERE u.tenant_id = t.id AND u.role = 'group_admin') AS admins,
       (SELECT count(*)::int FROM zones z WHERE z.tenant_id = t.id) AS zones,
-      (SELECT count(*)::int FROM submissions s WHERE s.tenant_id = t.id) AS n
+      (SELECT count(*)::int FROM submissions s WHERE s.deleted_at IS NULL AND s.tenant_id = t.id) AS n
       FROM tenants t JOIN communes c ON c.id = t.commune_id ORDER BY c.name, t.name`)).rows,
   }));
   return (

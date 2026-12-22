@@ -14,7 +14,7 @@ export default async function Espaces({ searchParams }: { searchParams: Promise<
         (SELECT count(*)::int FROM projects p WHERE p.tenant_id = t.id) AS projects,
         (SELECT count(*)::int FROM projects p WHERE p.tenant_id = t.id AND (p.sensitive_data) ) AS sensitive,
         (SELECT count(*)::int FROM users a WHERE a.tenant_id = t.id AND a.role = 'agent') AS agents,
-        (SELECT count(*)::int FROM submissions s WHERE s.tenant_id = t.id) AS n
+        (SELECT count(*)::int FROM submissions s WHERE s.deleted_at IS NULL AND s.tenant_id = t.id) AS n
       FROM tenants t JOIN communes c ON c.id = t.commune_id
       LEFT JOIN LATERAL (SELECT x.id, x.full_name, x.username, x.active, x.last_login_at FROM users x WHERE x.tenant_id = t.id AND x.role = 'group_admin' ORDER BY x.created_at LIMIT 1) u ON true
       WHERE lower(c.name) = lower('Espaces indépendants')

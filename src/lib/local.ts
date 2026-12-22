@@ -1,9 +1,10 @@
 // Stockage sur le téléphone (IndexedDB), séparé par agent : un téléphone partagé ne mélange pas les enquêtes.
 import type { Answers, Definition, Point } from "./form";
 
+import type { Captured } from "./geometry";
 export type Downloaded = { formId: string; versionId: string; version: number; definition: Definition };
 export type Draft = {
-  clientUuid: string; formId: string; versionId: string; definition: Definition; answers: Answers; location?: Point | null;
+  clientUuid: string; formId: string; versionId: string; definition: Definition; answers: Answers; location?: Point | null; geometry?: Captured | null;
   collectedAt: string; updatedAt: string; state: "draft" | "ready"; correction?: string; error?: string;
 };
 export type Stored = { id: string; clientUuid: string; blob: Blob; name: string; mime: string };

@@ -9,7 +9,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
   const { q = "" } = await searchParams;
   const { me, data } = await page(["super_admin", "group_admin"], async (db) => ({
     users: (await db.query(`SELECT u.id, u.username, u.full_name, u.role, u.active, u.must_change_password, t.name AS group_name,
-        (SELECT count(*)::int FROM submissions s WHERE s.enumerator_id = u.id) AS n,
+        (SELECT count(*)::int FROM submissions s WHERE s.deleted_at IS NULL AND s.enumerator_id = u.id) AS n,
         (SELECT count(*)::int FROM zone_agents za WHERE za.user_id = u.id) AS zones
       FROM users u LEFT JOIN tenants t ON t.id = u.tenant_id
       WHERE $1 = '' OR u.full_name ILIKE '%' || $1 || '%' OR u.username ILIKE '%' || $1 || '%' OR t.name ILIKE '%' || $1 || '%'

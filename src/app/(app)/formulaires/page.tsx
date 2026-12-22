@@ -8,8 +8,8 @@ export default async function Forms({ searchParams }: { searchParams: Promise<{ 
   const { q = "" } = await searchParams;
   const { me, data } = await page(["super_admin", "group_admin"], async (db) => ({
     forms: (await db.query(`SELECT f.id, f.title, f.status, f.tenant_id, t.name AS group_name, f.created_at,
-        (SELECT count(*)::int FROM submissions s WHERE s.form_id = f.id) AS n,
-        (SELECT count(*)::int FROM submissions s WHERE s.form_id = f.id AND s.status = 'approved') AS ok,
+        (SELECT count(*)::int FROM submissions s WHERE s.deleted_at IS NULL AND s.form_id = f.id) AS n,
+        (SELECT count(*)::int FROM submissions s WHERE s.deleted_at IS NULL AND s.form_id = f.id AND s.status = 'approved') AS ok,
         (SELECT count(*)::int FROM form_questions fq JOIN form_versions v ON v.id = fq.form_version_id WHERE v.form_id = f.id AND v.version = (SELECT max(version) FROM form_versions WHERE form_id = f.id)) AS questions
       FROM forms f LEFT JOIN tenants t ON t.id = f.tenant_id
       WHERE $1 = '' OR f.title ILIKE '%' || $1 || '%' OR t.name ILIKE '%' || $1 || '%' ORDER BY f.created_at DESC`, [q])).rows,

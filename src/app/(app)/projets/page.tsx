@@ -10,7 +10,7 @@ export default async function Projets({ searchParams }: { searchParams: Promise<
   const { me, data } = await page(["super_admin", "group_admin"], async (db) => ({
     projects: (await db.query(`SELECT p.id, p.name, p.kind, p.status, p.compliance, p.personal_data, p.sensitive_data, p.created_at, t.name AS group_name,
         (SELECT count(*)::int FROM project_forms pf WHERE pf.project_id = p.id) AS forms,
-        (SELECT count(*)::int FROM submissions s JOIN project_forms pf ON pf.form_id = s.form_id WHERE pf.project_id = p.id) AS n
+        (SELECT count(*)::int FROM submissions s JOIN project_forms pf ON pf.form_id = s.form_id WHERE s.deleted_at IS NULL AND pf.project_id = p.id) AS n
       FROM projects p JOIN tenants t ON t.id = p.tenant_id
       WHERE ($1 = '' OR p.name ILIKE '%' || $1 || '%' OR t.name ILIKE '%' || $1 || '%')
         AND ($2 = '' OR ($2 = 'sensible' AND p.sensitive_data) OR ($2 = 'examiner' AND p.compliance IN ('pending','reviewing')) OR ($2 = 'suspendus' AND p.status = 'suspended'))

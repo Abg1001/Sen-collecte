@@ -20,7 +20,8 @@ export type Question = {
   rows?: string[]; min?: number; max?: number; calculation?: string; visibleIf?: Condition | null;
 };
 export type Section = { title: string; code?: string; repeatable?: boolean; questions: Question[] };
-export type Definition = { title: string; description?: string; instructions?: string; sections: Section[] };
+import type { GeometrySetting } from "./geometry";
+export type Definition = { title: string; description?: string; instructions?: string; geometry?: GeometrySetting | null; sections: Section[] };
 export type Answers = Record<string, any>;
 export type Media = { media: string; name: string; mime: string };
 export type Point = { lat: number; lng: number; accuracy?: number | null; altitude?: number | null; capturedAt: string; method: "gps" | "manual" };

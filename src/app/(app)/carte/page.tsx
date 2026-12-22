@@ -10,7 +10,7 @@ export default async function Carte() {
     zones: (await db.query(`${ZONE_SQL} ORDER BY z.name`)).rows as ZoneShape[],
     points: (await db.query(`SELECT s.id, s.status, s.collected_at AS at, l.lat, l.lng, l.accuracy_m AS accuracy, u.full_name AS agent, f.title AS form
       FROM submissions s JOIN LATERAL (SELECT lat, lng, accuracy_m FROM submission_locations WHERE submission_id = s.id ORDER BY (method='gps') DESC, accuracy_m NULLS LAST LIMIT 1) l ON true
-      JOIN users u ON u.id = s.enumerator_id JOIN forms f ON f.id = s.form_id ORDER BY s.collected_at DESC LIMIT 5000`)).rows,
+      JOIN users u ON u.id = s.enumerator_id JOIN forms f ON f.id = s.form_id WHERE s.deleted_at IS NULL ORDER BY s.collected_at DESC LIMIT 5000`)).rows,
   }));
   return (
     <>

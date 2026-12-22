@@ -12,7 +12,7 @@ export default async function Zones({ searchParams }: { searchParams: Promise<{ 
     const zones = ((await db.query(`${ZONE_SQL} WHERE z.tenant_id = $1 ORDER BY z.kind DESC, z.name`, [tenant])).rows) as (ZoneShape & { n: number })[];
     const agents = (await db.query("SELECT id, full_name AS name FROM users WHERE role = 'agent' AND active AND tenant_id = $1 ORDER BY full_name", [tenant])).rows;
     const points = (await db.query(`SELECT l.lat, l.lng FROM submissions s JOIN LATERAL (SELECT lat, lng FROM submission_locations WHERE submission_id = s.id ORDER BY (method='gps') DESC, accuracy_m LIMIT 1) l ON true
-      WHERE s.tenant_id = $1 LIMIT 3000`, [tenant])).rows;
+      WHERE s.tenant_id = $1 AND s.deleted_at IS NULL LIMIT 3000`, [tenant])).rows;
     for (const z of zones) z.n = points.filter((p) => zoneAt(p.lat, p.lng, [z])?.id === z.id).length;
     return { groups, tenant: tenant as string | null, zones, agents, points };
   });

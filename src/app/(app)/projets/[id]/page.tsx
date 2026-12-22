@@ -16,8 +16,8 @@ export default async function Projet({ params }: { params: Promise<{ id: string 
       FROM projects p JOIN tenants t ON t.id = p.tenant_id LEFT JOIN users u ON u.id = p.created_by WHERE p.id = $1`, [id])).rows[0];
     if (!p) return null;
     const forms = (await db.query(`SELECT f.id, f.title, f.status,
-        (SELECT count(*)::int FROM submissions s WHERE s.form_id = f.id) AS n,
-        (SELECT count(*)::int FROM submissions s WHERE s.form_id = f.id AND s.status = 'approved') AS ok
+        (SELECT count(*)::int FROM submissions s WHERE s.deleted_at IS NULL AND s.form_id = f.id) AS n,
+        (SELECT count(*)::int FROM submissions s WHERE s.deleted_at IS NULL AND s.form_id = f.id AND s.status = 'approved') AS ok
       FROM project_forms pf JOIN forms f ON f.id = pf.form_id WHERE pf.project_id = $1 ORDER BY f.created_at`, [id])).rows;
     const agents = (await db.query("SELECT count(*)::int AS n FROM users WHERE tenant_id = $1 AND role = 'agent'", [p.tenant_id])).rows[0].n;
     const zones = (await db.query("SELECT count(*)::int AS n FROM zones WHERE tenant_id = $1", [p.tenant_id])).rows[0].n;

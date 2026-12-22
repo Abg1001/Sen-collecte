@@ -57,7 +57,7 @@ export function State({ on, yes = "Actif", no = "Suspendu" }: { on: boolean; yes
   return <span className={`badge ${on ? "bg-brand-100 text-brand-800" : "bg-red-100 text-red-700"}`}>{on ? yes : no}</span>;
 }
 const STATUS: Record<string, [string, string]> = {
-  submitted: ["En vérification", "bg-blue-100 text-blue-800"], pending_review: ["En vérification", "bg-blue-100 text-blue-800"],
+  submitted: ["En vérification", "bg-blue-100 text-blue-800"], pending_review: ["En attente", "bg-violet-100 text-violet-800"],
   approved: ["Validée", "bg-brand-100 text-brand-800"], rejected: ["Non validée", "bg-red-100 text-red-700"], to_correct: ["À corriger", "bg-amber-100 text-amber-800"],
   draft: ["Brouillon", "bg-gray-100 text-gray-700"], designing: ["En conception", "bg-gray-100 text-gray-700"], ready: ["Modèle diffusé", "bg-blue-100 text-blue-800"],
   deployed: ["Déployé", "bg-brand-100 text-brand-800"], suspended: ["Suspendu", "bg-amber-100 text-amber-800"], archived: ["Archivé", "bg-gray-200 text-gray-600"],

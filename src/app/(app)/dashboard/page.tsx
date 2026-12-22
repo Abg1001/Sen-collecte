@@ -19,17 +19,17 @@ export default async function Dashboard() {
       count(*) FILTER (WHERE status IN ('submitted','pending_review'))::int AS pending,
       count(*) FILTER (WHERE status = 'approved')::int AS approved,
       count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
-      count(*) FILTER (WHERE status = 'to_correct')::int AS fix FROM submissions`)).rows[0],
+      count(*) FILTER (WHERE status = 'to_correct')::int AS fix FROM submissions WHERE deleted_at IS NULL`)).rows[0],
     days: (await db.query(`SELECT to_char(d, 'DD/MM') AS day, count(s.id)::int AS n FROM generate_series(current_date - 13, current_date, '1 day') d
-      LEFT JOIN submissions s ON s.received_at::date = d::date GROUP BY d ORDER BY d`)).rows,
-    agents: (await db.query(`SELECT u.full_name AS name, count(*)::int AS n FROM submissions s JOIN users u ON u.id = s.enumerator_id GROUP BY u.id, u.full_name ORDER BY n DESC LIMIT 8`)).rows,
+      LEFT JOIN submissions s ON s.received_at::date = d::date AND s.deleted_at IS NULL GROUP BY d ORDER BY d`)).rows,
+    agents: (await db.query(`SELECT u.full_name AS name, count(*)::int AS n FROM submissions s JOIN users u ON u.id = s.enumerator_id WHERE s.deleted_at IS NULL GROUP BY u.id, u.full_name ORDER BY n DESC LIMIT 8`)).rows,
     zones: (await db.query(`${ZONE_SQL} ORDER BY z.name`)).rows as ZoneShape[],
     points: (await db.query(`SELECT s.id, s.status, s.collected_at AS at, l.lat, l.lng, l.accuracy_m AS accuracy, u.full_name AS agent, f.title AS form
       FROM submissions s JOIN LATERAL (SELECT lat, lng, accuracy_m FROM submission_locations WHERE submission_id = s.id ORDER BY (method='gps') DESC LIMIT 1) l ON true
-      JOIN users u ON u.id = s.enumerator_id JOIN forms f ON f.id = s.form_id ORDER BY s.collected_at DESC LIMIT 1500`)).rows,
+      JOIN users u ON u.id = s.enumerator_id JOIN forms f ON f.id = s.form_id WHERE s.deleted_at IS NULL ORDER BY s.collected_at DESC LIMIT 1500`)).rows,
     activity: (await db.query(`SELECT a.action, a.created_at, u.full_name AS who FROM submission_audit_logs a JOIN users u ON u.id = a.user_id ORDER BY a.created_at DESC LIMIT 8`)).rows,
     forms: (await db.query("SELECT count(*)::int AS n FROM forms WHERE tenant_id IS NOT NULL")).rows[0].n as number,
-    groups: (await db.query(`SELECT t.name, count(s.id)::int AS n FROM tenants t LEFT JOIN submissions s ON s.tenant_id = t.id GROUP BY t.id ORDER BY n DESC, t.name`)).rows,
+    groups: (await db.query(`SELECT t.name, count(s.id)::int AS n FROM tenants t LEFT JOIN submissions s ON s.tenant_id = t.id AND s.deleted_at IS NULL GROUP BY t.id ORDER BY n DESC, t.name`)).rows,
   }));
   if (!data) redirect("/collecte");
   const { c, days } = data;

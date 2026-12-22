@@ -8,14 +8,14 @@ export async function loadDefinition(db: Db, formId: string, versionId?: string)
   const form = (await db.query("SELECT id, tenant_id, title, description, instructions, status FROM forms WHERE id = $1", [formId])).rows[0];
   if (!form) throw notFound();
   const version = (await db.query(
-    "SELECT id, version, published_at FROM form_versions WHERE form_id = $1 AND ($2::uuid IS NULL OR id = $2) ORDER BY version DESC LIMIT 1", [formId, versionId ?? null])).rows[0];
+    "SELECT id, version, published_at, geometry FROM form_versions WHERE form_id = $1 AND ($2::uuid IS NULL OR id = $2) ORDER BY version DESC LIMIT 1", [formId, versionId ?? null])).rows[0];
   if (!version) throw notFound();
   const sections = (await db.query("SELECT id, title, code, repeatable FROM form_sections WHERE form_version_id = $1 ORDER BY position", [version.id])).rows;
   const questions = (await db.query("SELECT id, section_id, name, label, type, required, description, constraints, visibility, calculation FROM form_questions WHERE form_version_id = $1 ORDER BY position", [version.id])).rows;
   const choices = (await db.query("SELECT c.question_id, c.value, c.label FROM form_choices c JOIN form_questions q ON q.id = c.question_id WHERE q.form_version_id = $1 ORDER BY c.position", [version.id])).rows;
   const ids: Record<string, string> = {};
   const definition: Definition = {
-    title: form.title, description: form.description ?? undefined, instructions: form.instructions ?? undefined,
+    title: form.title, description: form.description ?? undefined, instructions: form.instructions ?? undefined, ...(version.geometry ? { geometry: version.geometry } : {}),
     sections: sections.map((s) => ({
       title: s.title, ...(s.code ? { code: s.code } : {}), repeatable: s.repeatable,
       questions: questions.filter((q) => q.section_id === s.id).map((q): Question => {
@@ -52,6 +52,7 @@ export async function saveDefinition(db: Db, me: Me, input: Definition, existing
   } else {
     versionId = (await db.query("INSERT INTO form_versions (tenant_id, form_id, version) VALUES ($1,$2,$3) RETURNING id", [tenant, form.id, (last?.version ?? 0) + 1])).rows[0].id;
   }
+  await db.query("UPDATE form_versions SET geometry = $2 WHERE id = $1", [versionId, def.geometry ? JSON.stringify(def.geometry) : null]);
   let position = 0;
   for (const [i, s] of def.sections.entries()) {
     const sectionId = (await db.query("INSERT INTO form_sections (tenant_id, form_version_id, title, position, repeatable, code) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",

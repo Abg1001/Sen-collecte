@@ -10,13 +10,13 @@ export type Filters = { formId: string; status?: string; from?: string; to?: str
 type Cell = string | number | null;
 type Row = Record<string, Cell>;
 export type Dataset = {
-  title: string; columns: { key: string; label: string; code: string; type?: string; group?: string }[]; rows: Row[]; points: { lat: number; lng: number; row: Row }[];
+  title: string; columns: { key: string; label: string; code: string; type?: string; group?: string }[]; rows: Row[]; points: { lat: number; lng: number; row: Row; geometry?: any }[];
   repeats: { name: string; columns: { key: string; label: string; code: string }[]; rows: Row[] }[];
   media: { submission: string; id: string; name: string; mime: string; content: Buffer }[]; dictionary: Row[];
 };
-const BASE = ["id", "formulaire", "version", "statut", "enqueteur", "zone", "date_collecte", "date_reception", "latitude", "longitude", "precision_m", "methode_gps"];
+const BASE = ["id", "formulaire", "version", "statut", "enqueteur", "zone", "date_collecte", "date_reception", "latitude", "longitude", "precision_m", "methode_gps", "geometrie", "surface_m2", "perimetre_m", "longueur_m", "precision_geom_m"];
 const BASE_LABELS: Record<string, string> = { id: "Identifiant", formulaire: "Formulaire", version: "Version", statut: "Statut", enqueteur: "Enquêteur", zone: "Zone", date_collecte: "Date de collecte",
-  date_reception: "Date de réception", latitude: "Latitude", longitude: "Longitude", precision_m: "Précision GPS (m)", methode_gps: "Méthode de position" };
+  date_reception: "Date de réception", latitude: "Latitude", longitude: "Longitude", precision_m: "Précision GPS (m)", methode_gps: "Méthode de position", geometrie: "Type de géométrie", surface_m2: "Surface (m²)", perimetre_m: "Périmètre (m)", longueur_m: "Longueur (m)", precision_geom_m: "Précision moyenne géométrie (m)" };
 
 /** Rassemble les soumissions d'un formulaire en tableau, sur l'ensemble des versions du formulaire. */
 export async function collect(db: Db, f: Filters, withMedia: boolean): Promise<Dataset> {
@@ -24,7 +24,7 @@ export async function collect(db: Db, f: Filters, withMedia: boolean): Promise<D
       l.lat, l.lng, l.accuracy_m, l.method
     FROM submissions s JOIN form_versions v ON v.id = s.form_version_id JOIN users u ON u.id = s.enumerator_id JOIN forms fo ON fo.id = s.form_id
     LEFT JOIN LATERAL (SELECT lat, lng, accuracy_m, method FROM submission_locations WHERE submission_id = s.id ORDER BY (method='gps') DESC, accuracy_m NULLS LAST LIMIT 1) l ON true
-    WHERE s.form_id = $1 AND ($2::text IS NULL OR s.status = $2) AND ($3::timestamptz IS NULL OR s.collected_at >= $3) AND ($4::timestamptz IS NULL OR s.collected_at < $4::timestamptz + interval '1 day')
+    WHERE s.deleted_at IS NULL AND s.form_id = $1 AND ($2::text IS NULL OR s.status = $2) AND ($3::timestamptz IS NULL OR s.collected_at >= $3) AND ($4::timestamptz IS NULL OR s.collected_at < $4::timestamptz + interval '1 day')
       AND ($5::uuid IS NULL OR s.enumerator_id = $5) ORDER BY s.collected_at`, [f.formId, f.status ?? null, f.from ?? null, f.to ?? null, f.agentId ?? null])).rows;
   const zones = (await db.query("SELECT id, kind, name, color, geometry FROM zones WHERE tenant_id = (SELECT tenant_id FROM forms WHERE id = $1)", [f.formId])).rows as ZoneShape[];
   const versions = [...new Set(subs.map((s) => s.form_version_id as string))];
@@ -37,7 +37,7 @@ export async function collect(db: Db, f: Filters, withMedia: boolean): Promise<D
   for (const { definition } of defs.values()) for (const [i, s] of definition.sections.entries())
     for (const q of s.questions) if (!cols.has(q.name) && q.type !== "note") cols.set(q.name, { key: q.name, label: q.label, code: q.name, q, group: `${s.code ? s.code + ". " : ""}${s.title}`, repeat: s.repeatable ? `groupe_${i + 1}` : null });
   const flat = [...cols.values()].filter((c) => !c.repeat);
-  const BASE_TYPES: Record<string, string> = { date_collecte: "datetime", date_reception: "datetime", latitude: "decimal", longitude: "decimal", precision_m: "decimal", version: "integer" };
+  const BASE_TYPES: Record<string, string> = { date_collecte: "datetime", date_reception: "datetime", latitude: "decimal", longitude: "decimal", precision_m: "decimal", version: "integer", surface_m2: "decimal", perimetre_m: "decimal", longueur_m: "decimal", precision_geom_m: "decimal" };
   const columns = [...BASE.map((k) => ({ key: k, label: BASE_LABELS[k], code: k, type: BASE_TYPES[k] ?? "meta", group: "Informations générales" })), ...flat.map(({ key, label, code, q, group }) => ({ key, label, code, type: q.type, group }))];
 
   const answers = new Map<string, { name: string; i: number; value: any }[]>();
@@ -46,12 +46,15 @@ export async function collect(db: Db, f: Filters, withMedia: boolean): Promise<D
     if (!answers.has(r.submission_id)) answers.set(r.submission_id, []);
     answers.get(r.submission_id)!.push(r);
   }
+  const geoms = new Map<string, any>();
+  if (subs.length) for (const g of (await db.query("SELECT submission_id, kind, geometry, area_m2, perimeter_m, length_m, accuracy_mean_m FROM submission_geometries WHERE submission_id = ANY($1::uuid[])", [subs.map((s) => s.id)])).rows) geoms.set(g.submission_id, g);
   const rows: Row[] = [], points: Dataset["points"] = [];
   const repeatRows = new Map<string, Row[]>();
   for (const s of subs) {
     const z = s.lat != null ? zoneAt(s.lat, s.lng, zones.filter((x) => x.kind === "zone")) : undefined;
     const row: Row = { id: s.id, formulaire: s.title, version: s.version, statut: STATUS_LABEL[s.status] ?? s.status, enqueteur: s.agent, zone: z?.name ?? (s.lat != null && zones.length ? "Hors zone" : null),
-      date_collecte: new Date(s.collected_at).toISOString(), date_reception: new Date(s.received_at).toISOString(), latitude: s.lat, longitude: s.lng, precision_m: s.accuracy_m != null ? Math.round(s.accuracy_m * 10) / 10 : null, methode_gps: s.method };
+      date_collecte: new Date(s.collected_at).toISOString(), date_reception: new Date(s.received_at).toISOString(), latitude: s.lat, longitude: s.lng, precision_m: s.accuracy_m != null ? Math.round(s.accuracy_m * 10) / 10 : null, methode_gps: s.method,
+      geometrie: geoms.get(s.id)?.kind ?? null, surface_m2: geoms.get(s.id)?.area_m2 ?? null, perimetre_m: geoms.get(s.id)?.perimeter_m ?? null, longueur_m: geoms.get(s.id)?.length_m ?? null, precision_geom_m: geoms.get(s.id)?.accuracy_mean_m ?? null };
     const reps = new Map<string, Row>();
     for (const a of answers.get(s.id) ?? []) {
       const c = cols.get(a.name);
@@ -67,7 +70,7 @@ export async function collect(db: Db, f: Filters, withMedia: boolean): Promise<D
     }
     for (const [k, r] of reps) repeatRows.get(k.split("|")[0])!.push(r);
     rows.push(row);
-    if (s.lat != null) points.push({ lat: s.lat, lng: s.lng, row });
+    if (s.lat != null) points.push({ lat: s.lat, lng: s.lng, row, geometry: geoms.get(s.id)?.geometry });
   }
   const repeats = [...repeatRows.entries()].map(([key, rs]) => {
     const own = [...cols.values()].filter((c) => c.repeat === key);
@@ -98,9 +101,10 @@ export function toXlsx(d: Dataset): Buffer {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(d.dictionary), "Dictionnaire");
   return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
 }
+/** GeoJSON : la vraie géométrie relevée (point, ligne, polygone) quand elle existe, sinon la position de l'enquête. */
 export function toGeoJson(d: Dataset) {
   return JSON.stringify({ type: "FeatureCollection", name: cleanTitle(d.title), crs: { type: "name", properties: { name: "urn:ogc:def:crs:OGC:1.3:CRS84" } },
-    features: d.points.map((p) => ({ type: "Feature", geometry: { type: "Point", coordinates: [p.lng, p.lat] },
+    features: d.points.map((p) => ({ type: "Feature", geometry: p.geometry ?? { type: "Point", coordinates: [p.lng, p.lat] },
       properties: Object.fromEntries(d.columns.filter((c) => !["latitude", "longitude"].includes(c.key)).map((c) => [c.key, p.row[c.key] ?? null])) })) });
 }
 
@@ -116,22 +120,63 @@ export function shortNames(keys: string[], max = 10) {
   return out;
 }
 
-export function toShapefile(d: Dataset): { shp: Buffer; shx: Buffer; dbf: Buffer; prj: string; cpg: string; names: Record<string, string> } {
+export type LayerKind = "point" | "line" | "polygon";
+export const LAYER_SUFFIX: Record<LayerKind, string> = { point: "", line: "_lignes", polygon: "_polygones" };
+type Shape = { row: Row; parts: number[][][] }; // parts : [lng, lat][] ; un point = une partie à un sommet
+
+/** Entités d'une couche : points (position simple ou géométrie « point »), lignes, polygones (anneaux extérieurs et trous). */
+export function layerShapes(d: Dataset, kind: LayerKind): Shape[] {
+  const out: Shape[] = [];
+  for (const p of d.points) {
+    const g = p.geometry;
+    if (kind === "point" && (!g || g.type === "Point")) out.push({ row: p.row, parts: [[g?.coordinates ?? [p.lng, p.lat]]] });
+    if (kind === "line" && g?.type === "LineString") out.push({ row: p.row, parts: [g.coordinates] });
+    if (kind === "polygon" && g?.type === "Polygon") out.push({ row: p.row, parts: g.coordinates });
+  }
+  return out;
+}
+/** Couches présentes : les points toujours (comme avant), lignes et polygones seulement s'il y en a. */
+export const layersOf = (d: Dataset): LayerKind[] => (["point", "line", "polygon"] as LayerKind[]).filter((k) => k === "point" || layerShapes(d, k).length > 0);
+
+const ring = (pts: number[][], clockwise: boolean) => {
+  // aire signée : > 0 = sens antihoraire (x = lng, y = lat)
+  let a = 0; for (let i = 0; i < pts.length - 1; i++) a += pts[i][0] * pts[i + 1][1] - pts[i + 1][0] * pts[i][1];
+  return (a < 0) === clockwise ? pts : [...pts].reverse();
+};
+
+export function toShapefile(d: Dataset, kind: LayerKind = "point"): { shp: Buffer; shx: Buffer; dbf: Buffer; prj: string; cpg: string; names: Record<string, string> } {
   const cols = d.columns.filter((c) => !["latitude", "longitude"].includes(c.key));
   const names = shortNames(cols.map((c) => c.key));
-  const n = d.points.length;
-  const shp = Buffer.alloc(100 + n * 28), shx = Buffer.alloc(100 + n * 8);
-  let minx = 180, miny = 90, maxx = -180, maxy = -90;
-  for (const p of d.points) { minx = Math.min(minx, p.lng); maxx = Math.max(maxx, p.lng); miny = Math.min(miny, p.lat); maxy = Math.max(maxy, p.lat); }
-  if (!n) minx = miny = maxx = maxy = 0;
+  const shapes = layerShapes(d, kind);
+  const n = shapes.length, type = kind === "point" ? 1 : kind === "line" ? 3 : 5;
+  // contenu de chaque enregistrement
+  const bodies = shapes.map((s) => {
+    if (kind === "point") { const b = Buffer.alloc(20); b.writeInt32LE(1, 0); b.writeDoubleLE(s.parts[0][0][0], 4); b.writeDoubleLE(s.parts[0][0][1], 12); return b; }
+    // polygone : 1er anneau extérieur horaire, trous antihoraires (convention Shapefile)
+    const parts = kind === "polygon" ? s.parts.map((r, i) => ring(r, i === 0)) : s.parts;
+    const pts = parts.flat();
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const b = Buffer.alloc(44 + 4 * parts.length + 16 * pts.length);
+    b.writeInt32LE(type, 0);
+    [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].forEach((v, i) => b.writeDoubleLE(v, 4 + i * 8));
+    b.writeInt32LE(parts.length, 36); b.writeInt32LE(pts.length, 40);
+    let at = 0; parts.forEach((r, i) => { b.writeInt32LE(at, 44 + i * 4); at += r.length; });
+    pts.forEach((p, i) => { const o = 44 + 4 * parts.length + i * 16; b.writeDoubleLE(p[0], o); b.writeDoubleLE(p[1], o + 8); });
+    return b;
+  });
+  const shpLen = 100 + bodies.reduce((a, b) => a + 8 + b.length, 0);
+  const shp = Buffer.alloc(shpLen), shx = Buffer.alloc(100 + n * 8);
+  const all = shapes.flatMap((s) => s.parts.flat());
+  const bb = all.length ? [Math.min(...all.map((p) => p[0])), Math.min(...all.map((p) => p[1])), Math.max(...all.map((p) => p[0])), Math.max(...all.map((p) => p[1]))] : [0, 0, 0, 0];
   for (const [b, len] of [[shp, shp.length], [shx, shx.length]] as const) {
-    b.writeInt32BE(9994, 0); b.writeInt32BE(len / 2, 24); b.writeInt32LE(1000, 28); b.writeInt32LE(1, 32);
-    [minx, miny, maxx, maxy].forEach((v, i) => b.writeDoubleLE(v, 36 + i * 8));
+    b.writeInt32BE(9994, 0); b.writeInt32BE(len / 2, 24); b.writeInt32LE(1000, 28); b.writeInt32LE(type, 32);
+    bb.forEach((v, i) => b.writeDoubleLE(v, 36 + i * 8));
   }
-  d.points.forEach((p, i) => {
-    const o = 100 + i * 28;
-    shp.writeInt32BE(i + 1, o); shp.writeInt32BE(10, o + 4); shp.writeInt32LE(1, o + 8); shp.writeDoubleLE(p.lng, o + 12); shp.writeDoubleLE(p.lat, o + 20);
-    shx.writeInt32BE((o) / 2, 100 + i * 8); shx.writeInt32BE(10, 104 + i * 8);
+  let off = 100;
+  bodies.forEach((body, i) => {
+    shp.writeInt32BE(i + 1, off); shp.writeInt32BE(body.length / 2, off + 4); body.copy(shp, off + 8);
+    shx.writeInt32BE(off / 2, 100 + i * 8); shx.writeInt32BE(body.length / 2, 104 + i * 8);
+    off += 8 + body.length;
   });
   // DBF : tous les champs en texte (254 max) ; les nombres restent lisibles
   const width = 254, header = 32 + cols.length * 32 + 1, rec = 1 + cols.length * width;
@@ -141,7 +186,7 @@ export function toShapefile(d: Dataset): { shp: Buffer; shx: Buffer; dbf: Buffer
   dbf.fill(0, 12, 32);
   cols.forEach((c, i) => { const o = 32 + i * 32; dbf.fill(0, o, o + 32); dbf.write(names[c.key], o, "ascii"); dbf[o + 11] = 0x43; dbf[o + 16] = width; });
   dbf[32 + cols.length * 32] = 0x0d;
-  d.points.forEach((p, r) => {
+  shapes.forEach((p, r) => {
     const o = header + r * rec; dbf[o] = 0x20;
     cols.forEach((c, i) => {
       const v = p.row[c.key]; let b = Buffer.from(v == null ? "" : String(v), "utf8");
@@ -154,11 +199,30 @@ export function toShapefile(d: Dataset): { shp: Buffer; shx: Buffer; dbf: Buffer
   return { shp, shx, dbf, prj, cpg: "UTF-8", names };
 }
 
+/** Tous les fichiers Shapefile : soumissions.* (points), soumissions_lignes.*, soumissions_polygones.* selon ce qui a été relevé. */
+export function shapefileFiles(d: Dataset): { name: string; data: Buffer | string }[] {
+  const files: { name: string; data: Buffer | string }[] = [];
+  for (const kind of layersOf(d)) {
+    const s = toShapefile(d, kind), base = `soumissions${LAYER_SUFFIX[kind]}`;
+    for (const [ext, data] of [["shp", s.shp], ["shx", s.shx], ["dbf", s.dbf], ["prj", s.prj], ["cpg", s.cpg]] as const) files.push({ name: `${base}.${ext}`, data });
+  }
+  return files;
+}
+
+/** WKB (little endian) d'une entité. */
+function wkb(kind: LayerKind, parts: number[][][]): Buffer {
+  const pt = (p: number[]) => { const b = Buffer.alloc(16); b.writeDoubleLE(p[0], 0); b.writeDoubleLE(p[1], 8); return b; };
+  const head = (t: number) => { const b = Buffer.alloc(5); b[0] = 1; b.writeUInt32LE(t, 1); return b; };
+  const cnt = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n, 0); return b; };
+  if (kind === "point") return Buffer.concat([head(1), pt(parts[0][0])]);
+  if (kind === "line") return Buffer.concat([head(2), cnt(parts[0].length), ...parts[0].map(pt)]);
+  return Buffer.concat([head(3), cnt(parts.length), ...parts.map((r) => Buffer.concat([cnt(r.length), ...ring(r, false).map(pt)]))]);
+}
+
 export async function toGeoPackage(d: Dataset): Promise<Buffer> {
   const init = (await import("sql.js")).default;
   const SQL = await init();
   const db = new SQL.Database();
-  const table = "soumissions";
   const cols = d.columns.filter((c) => !["latitude", "longitude"].includes(c.key));
   const names = shortNames(cols.map((c) => c.key), 60);
   db.run("PRAGMA application_id = 1196444487; PRAGMA user_version = 10300;");
@@ -170,19 +234,22 @@ export async function toGeoPackage(d: Dataset): Promise<Buffer> {
   db.run("INSERT INTO gpkg_spatial_ref_sys VALUES ('Undefined cartesian SRS',-1,'NONE',-1,'undefined','')");
   db.run("INSERT INTO gpkg_spatial_ref_sys VALUES ('Undefined geographic SRS',0,'NONE',0,'undefined','')");
   const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
-  db.run(`CREATE TABLE ${table} (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom BLOB, ${cols.map((c) => `${q(names[c.key])} ${["precision_m", "version"].includes(c.key) || d.rows.some((r) => typeof r[c.key] === "number") && d.rows.every((r) => r[c.key] == null || typeof r[c.key] === "number") ? "REAL" : "TEXT"}`).join(", ")})`);
-  const xs = d.points.map((p) => p.lng), ys = d.points.map((p) => p.lat);
-  db.run("INSERT INTO gpkg_contents (table_name, data_type, identifier, min_x, min_y, max_x, max_y, srs_id) VALUES (?, 'features', ?, ?, ?, ?, ?, 4326)",
-    [table, table, xs.length ? Math.min(...xs) : null, ys.length ? Math.min(...ys) : null, xs.length ? Math.max(...xs) : null, ys.length ? Math.max(...ys) : null]);
-  db.run("INSERT INTO gpkg_geometry_columns VALUES (?, 'geom', 'POINT', 4326, 0, 0)", [table]);
-  const stmt = db.prepare(`INSERT INTO ${table} (geom, ${cols.map((c) => q(names[c.key])).join(", ")}) VALUES (?, ${cols.map(() => "?").join(", ")})`);
-  for (const p of d.points) {
-    const g = Buffer.alloc(8 + 21);
-    g[0] = 0x47; g[1] = 0x50; g[2] = 0; g[3] = 1; g.writeInt32LE(4326, 4); // en-tête GPKG, flags : sans enveloppe, little endian
-    g[8] = 1; g.writeUInt32LE(1, 9); g.writeDoubleLE(p.lng, 13); g.writeDoubleLE(p.lat, 21); // WKB Point
-    stmt.run([new Uint8Array(g), ...cols.map((c) => p.row[c.key] ?? null)]);
+  const GT: Record<LayerKind, string> = { point: "POINT", line: "LINESTRING", polygon: "POLYGON" };
+  for (const kind of layersOf(d)) {
+    const table = `soumissions${LAYER_SUFFIX[kind]}`, shapes = layerShapes(d, kind);
+    db.run(`CREATE TABLE ${table} (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom BLOB, ${cols.map((c) => `${q(names[c.key])} ${["precision_m", "version"].includes(c.key) || d.rows.some((r) => typeof r[c.key] === "number") && d.rows.every((r) => r[c.key] == null || typeof r[c.key] === "number") ? "REAL" : "TEXT"}`).join(", ")})`);
+    const all = shapes.flatMap((s) => s.parts.flat()), xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
+    db.run("INSERT INTO gpkg_contents (table_name, data_type, identifier, min_x, min_y, max_x, max_y, srs_id) VALUES (?, 'features', ?, ?, ?, ?, ?, 4326)",
+      [table, table, xs.length ? Math.min(...xs) : null, ys.length ? Math.min(...ys) : null, xs.length ? Math.max(...xs) : null, ys.length ? Math.max(...ys) : null]);
+    db.run("INSERT INTO gpkg_geometry_columns VALUES (?, 'geom', ?, 4326, 0, 0)", [table, GT[kind]]);
+    const stmt = db.prepare(`INSERT INTO ${table} (geom, ${cols.map((c) => q(names[c.key])).join(", ")}) VALUES (?, ${cols.map(() => "?").join(", ")})`);
+    for (const s of shapes) {
+      const head = Buffer.alloc(8);
+      head[0] = 0x47; head[1] = 0x50; head[2] = 0; head[3] = 1; head.writeInt32LE(4326, 4); // en-tête GPKG, flags : sans enveloppe, little endian
+      stmt.run([new Uint8Array(Buffer.concat([head, wkb(kind, s.parts)])), ...cols.map((c) => s.row[c.key] ?? null)]);
+    }
+    stmt.free();
   }
-  stmt.free();
   const out = db.export(); db.close();
   return Buffer.from(out);
 }
@@ -195,7 +262,7 @@ export async function toZip(d: Dataset, withMedia: boolean): Promise<Buffer> {
   zip.file(`${base}.geojson`, toGeoJson(d));
   zip.file(`${base}.gpkg`, await toGeoPackage(d));
   const dir = zip.folder("shapefile")!;
-  for (const [ext, data] of [["shp", shp.shp], ["shx", shp.shx], ["dbf", shp.dbf], ["prj", shp.prj], ["cpg", shp.cpg]] as const) dir.file(`soumissions.${ext}`, data);
+  for (const f of shapefileFiles(d)) dir.file(f.name, f.data);
   dir.file("correspondance_champs.csv", toCsv([{ key: "court", label: "Nom court" }, { key: "libelle", label: "Libellé" }], d.columns.filter((c) => shp.names[c.key]).map((c) => ({ court: shp.names[c.key], libelle: c.label }))));
   if (withMedia) for (const m of d.media) zip.file(`medias/${m.submission.slice(0, 8)}/${m.id.slice(0, 6)}_${m.name.replace(/[\\/:*?"<>|]/g, "_")}`, m.content);
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });

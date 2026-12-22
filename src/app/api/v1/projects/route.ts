@@ -6,7 +6,7 @@ import { KINDS } from "@/lib/templates";
 const LIST = `SELECT p.id, p.name, p.kind, p.description, p.status, p.compliance, p.personal_data, p.sensitive_data, p.created_at,
   p.moderation_note, p.moderated_at, t.name AS group_name,
   (SELECT count(*)::int FROM project_forms pf WHERE pf.project_id = p.id) AS forms,
-  (SELECT count(*)::int FROM submissions s JOIN project_forms pf ON pf.form_id = s.form_id WHERE pf.project_id = p.id) AS submissions
+  (SELECT count(*)::int FROM submissions s JOIN project_forms pf ON pf.form_id = s.form_id WHERE s.deleted_at IS NULL AND pf.project_id = p.id) AS submissions
   FROM projects p JOIN tenants t ON t.id = p.tenant_id ORDER BY p.created_at DESC`;
 
 export const GET = route(["super_admin", "group_admin"], async ({ db }) => (await db.query(LIST)).rows);

@@ -17,6 +17,7 @@ export function client(cookie = "") {
   return {
     send, get: (p: string) => send("GET", p), post: (p: string, d?: unknown) => send("POST", p, d),
     patch: (p: string, d: unknown) => send("PATCH", p, d), del: (p: string) => send("DELETE", p),
+    bin: async (p: string) => Buffer.from(await (await fetch(BASE + p, { headers: { Cookie: cookie } })).arrayBuffer()),
     token: () => cookie.split("=")[1],
   };
 }
