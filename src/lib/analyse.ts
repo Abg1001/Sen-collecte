@@ -1,3 +1,4 @@
+import { meanCI, pText, skewness, trend, uniformTest, wilson } from "./stats";
 /** Statistiques descriptives et interprétations automatiques en français, à partir du tableau des soumissions. */
 export type Col = { key: string; label: string; type?: string; group?: string };
 export type Row = Record<string, string | number | null>;
@@ -92,6 +93,8 @@ export function readCategorical(label: string, counts: Count[], answered: number
   else {
     out.push(`« ${first.label} » est la réponse la plus citée : ${first.n} fois, soit ${pct(first.n, base)} des ${multi ? "répondants" : "réponses"}, devant « ${second.label} » (${pct(second.n, base)}).`);
     const share = first.n / base;
+    if (base >= 10) { const w = wilson(first.n, base); out.push(`Compte tenu de la taille de l'échantillon (${base}), la vraie part de « ${first.label} » se situe entre ${Math.round(w.lo * 100)} % et ${Math.round(w.hi * 100)} % (intervalle de confiance à 95 %).`); }
+    if (!multi && counts.length >= 2 && base >= 20) { const u = uniformTest(counts.map((c) => c.n)); if (u.reliable) out.push(u.p < 0.05 ? `Les modalités ne sont pas équilibrées : l'écart avec une répartition égale est statistiquement significatif (${pText(u.p)}).` : `Les écarts entre modalités restent compatibles avec une répartition égale (${pText(u.p)}) : on ne peut pas affirmer qu'une modalité domine.`); }
     if (!multi && share > 0.6) out.push("La distribution est très concentrée : une seule modalité domine nettement.");
     else if (!multi && share < 0.4 && counts.length > 3) out.push("Les réponses sont dispersées entre plusieurs modalités, sans majorité claire.");
     if (!multi && counts.length >= 3) { const t = counts.slice(0, 3).reduce((a, c) => a + c.n, 0); out.push(`Les trois premières modalités regroupent ${pct(t, base)} des réponses.`); }
@@ -103,7 +106,7 @@ export function readCategorical(label: string, counts: Count[], answered: number
   const s = small(answered); if (s) out.push(s.trim());
   return out;
 }
-export function readNumeric(label: string, st: ReturnType<typeof numStats>, total: number, unit = ""): string[] {
+export function readNumeric(label: string, st: ReturnType<typeof numStats>, total: number, unit = "", values?: number[]): string[] {
   if (!st) return [`Aucune valeur numérique n'a encore été saisie pour « ${label} ».`];
   const out = [`${st.n} valeur(s) sur ${total} soumission(s). Moyenne : ${fmt(st.mean)}${unit}, médiane : ${fmt(st.median)}${unit}, de ${fmt(st.min)} à ${fmt(st.max)}${unit}.`];
   out.push(`La moitié des valeurs se situe entre ${fmt(st.q1)} et ${fmt(st.q3)}${unit}.`);
@@ -111,6 +114,8 @@ export function readNumeric(label: string, st: ReturnType<typeof numStats>, tota
   else if (st.median !== 0 && st.mean < st.median * 0.8) out.push("La moyenne est nettement sous la médiane : quelques valeurs très faibles la tirent vers le bas.");
   else if (st.n > 2) out.push("Moyenne et médiane sont proches : la distribution est plutôt équilibrée.");
   if (st.sd > 0 && st.mean !== 0 && st.sd / Math.abs(st.mean) > 1) out.push("La dispersion est forte (écart-type supérieur à la moyenne) : les situations sont très hétérogènes.");
+  if (st.n >= 10) { const ci = meanCI(st.mean, st.sd, st.n); out.push(`La vraie moyenne de la population enquêtée se situe très probablement entre ${fmt(ci.lo)} et ${fmt(ci.hi)}${unit} (intervalle de confiance à 95 %).`); }
+  if (values && values.length >= 15) { const sk = skewness(values); if (sk > 1) out.push("La distribution est étalée vers les grandes valeurs (asymétrie positive) : la majorité des cas se trouve dans les petites valeurs."); else if (sk < -1) out.push("La distribution est étalée vers les petites valeurs (asymétrie négative) : la majorité des cas se trouve dans les grandes valeurs."); }
   if (st.outliers) out.push(`${st.outliers} valeur(s) atypique(s) détectée(s) : vérifiez-les, il peut s'agir d'erreurs de saisie ou de cas particuliers.`);
   const s = small(st.n); if (s) out.push(s.trim());
   return out;
@@ -126,6 +131,7 @@ export function readSeries(label: string, s: Count[], unit: "day" | "month"): st
     else if (b > a * 1.2) out.push(`Tendance à la hausse : +${Math.round((b / a - 1) * 100)} % entre la première et la seconde moitié de la période.`);
     else if (b < a * 0.8) out.push(`Tendance à la baisse : ${Math.round((b / a - 1) * 100)} % entre la première et la seconde moitié de la période.`);
     else out.push("L'activité est globalement stable sur la période.");
+    if (s.length >= 6) { const t = trend(s.map((c) => c.n)); out.push(t.p < 0.05 ? `La tendance ${t.slope > 0 ? "à la hausse" : "à la baisse"} est statistiquement significative (${t.slope > 0 ? "+" : ""}${t.slope.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} par ${per}, ${pText(t.p)}).` : `Les variations d'un ${per} à l'autre ne dessinent pas de tendance statistiquement établie (${pText(t.p)}) : elles peuvent relever du hasard.`); }
     const idle = s.filter((c) => c.n === 0).length;
     if (idle) out.push(`${idle} ${per}(s) sans aucune collecte.`);
   }
@@ -143,4 +149,25 @@ export function readCross(l1: string, l2: string, x: ReturnType<typeof crossTab>
   if (v >= 0.1) out.push("Un lien statistique n'est pas une preuve de cause à effet : il indique seulement que les deux réponses évoluent ensemble.");
   const s = small(x.n); if (s) out.push(s.trim());
   return out;
+}
+
+/** Lecture propre au type de graphique affiché (le même jeu de données ne se lit pas de la même façon en secteurs, en barres ou en courbe). */
+export function readChart(kind: string, labels: string[], values: number[]): string[] {
+  const tot = values.reduce((a, b) => a + b, 0);
+  if (!labels.length || !tot) return [];
+  const i = values.indexOf(Math.max(...values)), j = values.indexOf(Math.min(...values));
+  if (kind === "pie" || kind === "donut") {
+    const share = values[i] / tot;
+    return [share > 0.5 ? `Lecture du graphique : « ${labels[i]} » occupe plus de la moitié du cercle (${pct(values[i], tot)}).` : `Lecture du graphique : aucune part ne dépasse la moitié du cercle ; la plus grande, « ${labels[i]} », en occupe ${pct(values[i], tot)}.`,
+      ...(labels.length > 6 ? ["Au-delà de 6 parts, un diagramme en barres se lit plus facilement."] : [])];
+  }
+  if (kind === "bar" || kind === "hbar") {
+    const ratio = values[j] > 0 ? values[i] / values[j] : null;
+    return [`Lecture du graphique : la barre la plus haute (« ${labels[i]} », ${fmt(values[i])}) ${ratio ? `est ${fmt(Math.round(ratio * 10) / 10)} fois plus grande que la plus basse (« ${labels[j]} », ${fmt(values[j])})` : `dépasse largement la plus basse, nulle (« ${labels[j]} »)`}.`];
+  }
+  if (kind === "line" || kind === "area") {
+    const t = trend(values);
+    return [`Lecture de la courbe : ${t.n >= 4 && t.p < 0.05 ? (t.slope > 0 ? "elle monte" : "elle descend") + " de façon régulière" : "elle fluctue sans tendance nette"} ; point haut le ${labels[i]} (${fmt(values[i])}), point bas le ${labels[j]} (${fmt(values[j])}).`];
+  }
+  return [];
 }

@@ -2,6 +2,20 @@
 export type Release = { version: string; date: string; title: string; items: string[] };
 
 export const CHANGELOG: Release[] = [
+  { version: "1.3.1", date: "2026-12-23", title: "Cartes avec vrai fond de carte", items: [
+    "Les cartes thématiques s'affichent maintenant sur un vrai fond : plan OpenStreetMap, plan clair ou satellite.",
+    "Le fond est inclus dans l'image PNG, le SVG et le PDF exportés, avec son crédit.",
+  ] },
+  { version: "1.3.0", date: "2026-12-23", title: "Analyses approfondies et atelier de cartes", items: [
+    "Synthèse automatique de l'enquête : résultats marquants avec intervalles de confiance, qualité des données, comparaison des enquêteurs et répartition spatiale.",
+    "Tests statistiques (khi-deux, ANOVA, corrélation, tendance) : les liens significatifs entre questions sont détectés et expliqués.",
+    "Chaque diagramme est interprété selon son type (secteurs, barres, courbes) avec prudence sur la fiabilité.",
+    "Nouvel atelier de cartes thématiques : situation géographique, localisation des résultats, symboles proportionnels, classes, densité, zones colorées — pour points, lignes et polygones.",
+    "Cartes complètes : titre, flèche du nord, barre d'échelle, légende, coordonnées, source. Export PNG, SVG, PDF (impression) et GeoJSON.",
+  ] },
+  { version: "1.2.2", date: "2026-12-22", title: "Contact du concepteur", items: [
+    "Les coordonnées du concepteur (WhatsApp, appel, e-mail) sont affichées sur la page d'accueil et dans les pages de confidentialité et conditions.",
+  ] },
   { version: "1.2.1", date: "2026-12-22", title: "Hors ligne, exports et mises à jour", items: [
     "Les exports Shapefile et GeoPackage contiennent maintenant les vrais polygones et lignes relevés (couches séparées : points, lignes, polygones).",
     "Vous êtes prévenu quand une nouvelle version est disponible, et vous pouvez la mettre à jour d'un geste sans perdre vos enquêtes.",

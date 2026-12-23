@@ -92,3 +92,8 @@ instance unique ; pour plusieurs serveurs ou de gros volumes, utilisez PostgreSQ
 **Vercel / Netlify** : suivez `docs/VERCEL.md` (une base PostgreSQL gérée type Neon + 3 variables d'environnement).
 
 Voir `docs/ARCHITECTURE.md` pour le modèle de données, les rôles et la sécurité.
+
+## Analyses approfondies et atelier de cartes (v1.3.0)
+- **Synthèse automatique** (onglet Vue d'ensemble) : résultats marquants avec intervalles de confiance (Wilson), qualité des données, tests khi-deux / ANOVA / corrélation (liens listés aussi dans « Croisements »), comparaison des enquêteurs, indice du plus proche voisin. Code : `src/lib/stats.ts`, `src/lib/synthese.ts`.
+- **Atelier de cartes** (onglet Cartes) : situation, localisation des résultats, symboles proportionnels, classes, densité, choroplèthe ; points, lignes et polygones (`/api/v1/analyses` renvoie `geoms`). Mise en page : titre, nord, échelle (calculée en mètres/pixel), légende, graticule, source. Export PNG/SVG/PDF/GeoJSON. Code : `src/lib/cartography.ts`, `src/components/map-studio.tsx`.
+- Fond de carte réel (OSM, Carto, Esri satellite) : tuiles chargées dans l'aperçu et incrustées dans les exports PNG/SVG/PDF ; sans réseau, carte sans fond.

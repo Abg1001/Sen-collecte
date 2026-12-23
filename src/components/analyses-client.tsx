@@ -6,15 +6,18 @@ import { api } from "./forms-admin";
 import { Chart, CHART_CHOICES, KIND_LABEL, download, savePng, svgString, type ChartKind, type ChartSpec } from "./chart";
 import { MapView } from "./map";
 import { Empty } from "./ui";
-import { countBy, crossTab, fmt, histogram, kindOf, numbers, numStats, pct, readCategorical, readCross, readNumeric, readSeries, timeSeries, type Col, type Count, type Kind, type Row } from "@/lib/analyse";
+import { countBy, crossTab, fmt, histogram, kindOf, numbers, numStats, pct, readCategorical, readChart, readCross, readNumeric, readSeries, timeSeries, type Col, type Count, type Kind, type Row } from "@/lib/analyse";
 import type { ZoneShape } from "@/lib/geo";
+import type { Geo } from "@/lib/cartography";
+import { synthesise } from "@/lib/synthese";
+import { MapStudio } from "./map-studio";
 import { categoryColors, choropleth, densityGrid, mapSvg, type Pt } from "@/lib/thematic";
 
-type Data = { title: string; columns: Col[]; rows: Row[]; zones: ZoneShape[] };
+type Data = { title: string; columns: Col[]; rows: Row[]; zones: ZoneShape[]; geoms?: Geo[] };
 type Item = { id: string; title: string; sub?: string; spec: ChartSpec; notes: string[]; choices: ChartKind[] };
 type Form = { id: string; title: string };
 type Agent = { id: string; name: string };
-const STATUS = [["", "Tous les statuts"], ["submitted", "À vérifier"], ["approved", "Validées"], ["to_correct", "À corriger"], ["rejected", "Non validées"]];
+const STATUS = [["", "Tous les statuts"], ["submitted", "En vérification"], ["pending_review", "En attente"], ["approved", "Validées"], ["to_correct", "À corriger"], ["rejected", "Non validées"]];
 
 const spec = (kind: ChartKind, title: string, counts: Count[], name = "Réponses"): ChartSpec => ({ kind, title, labels: counts.map((c) => c.label), series: [{ name, values: counts.map((c) => c.n) }] });
 const top = (c: Count[], n: number): Count[] => (c.length <= n ? c : [...c.slice(0, n - 1), { label: "Autres", n: c.slice(n - 1).reduce((a, x) => a + x.n, 0) }]);
@@ -40,7 +43,7 @@ function buildItems(d: Data): { overview: Item[]; questions: Item[] } {
     } else if (k === "num") {
       const v = numbers(d.rows, c.key);
       if (!v.length) continue;
-      questions.push({ id: c.key, title: c.label, sub: c.group, spec: spec("bar", c.label, histogram(v), "Effectif"), notes: readNumeric(c.label, numStats(v), total), choices: CHART_CHOICES.num });
+      questions.push({ id: c.key, title: c.label, sub: c.group, spec: spec("bar", c.label, histogram(v), "Effectif"), notes: readNumeric(c.label, numStats(v), total, "", v), choices: CHART_CHOICES.num });
     } else if (k === "date") {
       const s = timeSeries(d.rows, c.key, "month");
       if (!s.length) continue;
@@ -67,7 +70,7 @@ function Card({ item, base, onKind }: { item: Item; base: string; onKind?: (k: C
       </header>
       <Chart ref={ref} spec={s} />
       <div className="rounded-xl bg-brand-50 p-3 text-sm"><p className="mb-1 flex items-center gap-1.5 font-semibold text-brand-900"><Sigma size={15} />Interprétation</p>
-        <ul className="list-disc space-y-1 pl-5">{item.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></div>
+        <ul className="list-disc space-y-1 pl-5">{[...item.notes, ...(s.series.length === 1 ? readChart(kind, s.labels, s.series[0].values) : [])].map((n, i) => <li key={i}>{n}</li>)}</ul></div>
       <div className="flex flex-wrap gap-2 text-xs">
         <button className="btn-light py-1.5" onClick={() => ref.current && savePng(ref.current, `${base}_${safe(item.title)}.png`)}><ImageIcon size={14} />PNG</button>
         <button className="btn-light py-1.5" onClick={() => ref.current && download(`${base}_${safe(item.title)}.svg`, new Blob([svgString(ref.current)], { type: "image/svg+xml" }))}><Download size={14} />SVG</button>
@@ -127,7 +130,7 @@ export function AnalysesClient({ forms, agents }: { forms: Form[]; agents: Agent
           {tab === "overview" && <Overview d={data} items={items.overview} />}
           {tab === "questions" && <div className="grid gap-4 lg:grid-cols-2">{items.questions.length ? items.questions.map((it) => <Card key={it.id} item={it} base={safe(data.title)} />) : <Empty>Ce formulaire n'a pas encore de réponses exploitables.</Empty>}</div>}
           {tab === "cross" && <Cross d={data} />}
-          {tab === "maps" && <Maps d={data} />}
+          {tab === "maps" && <MapStudio d={data} />}
         </>)}
     </div>
   );
@@ -140,13 +143,36 @@ function Overview({ d, items }: { d: Data; items: Item[] }) {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">{kpi.map(([l, v]) => <div key={l} className="card"><p className="text-2xl font-bold text-brand-900">{v}</p><p className="text-xs text-gray-500">{l}</p></div>)}</div>
+      <Synthese d={d} />
       <div className="grid gap-4 lg:grid-cols-2">{items.map((it) => <Card key={it.id} item={it} base={safe(d.title)} />)}</div>
     </div>
   );
 }
 
+function Synthese({ d }: { d: Data }) {
+  const s = useMemo(() => synthesise(d.columns, d.rows), [d]);
+  const block = (title: string, lines: { text: string; warn?: boolean }[]) => lines.length > 0 && (
+    <div><h4 className="mb-1 text-sm font-semibold text-brand-900">{title}</h4>
+      <ul className="list-disc space-y-1 pl-5 text-sm text-gray-700">{lines.map((l, i) => <li key={i} className={l.warn ? "text-amber-800" : ""}>{l.text}</li>)}</ul></div>);
+  if (!d.rows.length) return null;
+  return (
+    <section className="card space-y-3" aria-label="Synthèse automatique">
+      <div className="flex items-center gap-2"><Sigma size={18} className="text-brand-700" /><h3 className="font-semibold">Synthèse automatique de l'enquête</h3></div>
+      <div className="grid gap-4 md:grid-cols-2">
+        {block("Résultats marquants", s.headline.map((text) => ({ text })))}
+        {block("Qualité des données", s.quality)}
+        {block("Liens entre questions (tests statistiques)", s.associations.map((a) => ({ text: a.text })))}
+        {block("Enquêteurs", s.agents.map((text) => ({ text })))}
+        {block("Répartition spatiale", s.space.map((text) => ({ text })))}
+      </div>
+      <p className="text-xs text-gray-500">Analyse descriptive automatique : un lien statistique ne prouve pas une cause. Les seuils de significativité sont indiqués (p &lt; 0,05).</p>
+    </section>
+  );
+}
+
 function Cross({ d }: { d: Data }) {
   const cols = d.columns.filter((c) => kindOf(c) !== "skip" && c.key !== "date_collecte");
+  const assocs = useMemo(() => synthesise(d.columns, d.rows).associations, [d]);
   const [a, setA] = useState(cols.find((c) => kindOf(c) === "cat")?.key ?? cols[0]?.key ?? "");
   const [b, setB] = useState(cols.filter((c) => kindOf(c) === "cat")[1]?.key ?? cols[1]?.key ?? "");
   const ca = cols.find((c) => c.key === a), cb = cols.find((c) => c.key === b);
@@ -186,50 +212,9 @@ function Cross({ d }: { d: Data }) {
           <label key={l} className="min-w-56 flex-1 text-sm">{l}<select className={`${sel} mt-1`} value={v} onChange={(e) => set(e.target.value)}>
             {cols.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>))}
       </div>
+      {assocs.length > 0 && <div className="card text-sm"><p className="mb-1 font-semibold text-brand-900">Liens statistiques détectés automatiquement</p>
+        <ul className="space-y-1">{assocs.map((x, i) => <li key={i}><button className="text-left text-brand-800 underline-offset-2 hover:underline" onClick={() => { setA(x.a); setB(x.b); }}>{x.text}</button></li>)}</ul></div>}
       {item ? <div className="max-w-3xl"><Card key={a + b} item={item} base={safe(d.title)} /></div> : <Empty>Choisissez deux questions différentes (qualitatives ou numériques).</Empty>}
-    </div>
-  );
-}
-
-function Maps({ d }: { d: Data }) {
-  const cols = d.columns.filter((c) => ["cat", "multi"].includes(kindOf(c)));
-  const nums = d.columns.filter((c) => kindOf(c) === "num");
-  const [mode, setMode] = useState<"points" | "size" | "density" | "zones">("points");
-  const [by, setBy] = useState(cols.find((c) => c.key === "statut")?.key ?? cols[0]?.key ?? "statut");
-  const [num, setNum] = useState(nums[0]?.key ?? "");
-  const [agg, setAgg] = useState<"count" | "mean" | "sum">("count");
-  const located = d.rows.filter((r) => r.latitude != null && r.longitude != null);
-  const mapRef = useRef<HTMLDivElement>(null);
-  const colored = useMemo(() => {
-    const cats = countBy(located, by).counts.map((c) => c.label), colors = categoryColors(cats);
-    return { cats, colors, pts: located.map((r) => ({ id: String(r.id), lat: Number(r.latitude), lng: Number(r.longitude), category: r[by] == null ? "Sans réponse" : String(r[by]), value: num && r[num] != null && !isNaN(Number(r[num])) ? Number(r[num]) : null }) as Pt) };
-  }, [located, by, num]);
-  const zoneList = d.zones.filter((z) => z.kind === "zone");
-  const cho = useMemo(() => choropleth(colored.pts, zoneList, agg === "count" || !num ? "count" : agg), [colored.pts, zoneList, agg, num]);
-  const maxV = Math.max(1, ...colored.pts.map((p) => p.value ?? 0));
-  const pins = mode === "density" || mode === "zones" ? [] : colored.pts.map((p) => ({ lat: p.lat, lng: p.lng, color: colored.colors[p.category] ?? "#9ca3af", radius: mode === "size" ? 4 + 16 * Math.sqrt((p.value ?? 0) / maxV) : 7, label: `${p.category}${p.value != null ? ` · ${fmt(p.value)}` : ""}`, href: `/enquetes/${p.id}` }));
-  const cells = mode === "density" ? densityGrid(colored.pts) : [];
-  const title = mode === "zones" ? `${d.title} — ${agg === "count" ? "soumissions par zone" : `${agg === "mean" ? "moyenne" : "somme"} de ${d.columns.find((c) => c.key === num)?.label}`}` : mode === "density" ? `${d.title} — densité des enquêtes` : mode === "size" ? `${d.title} — taille selon ${d.columns.find((c) => c.key === num)?.label}` : `${d.title} — ${d.columns.find((c) => c.key === by)?.label}`;
-  const legend = mode === "points" || mode === "size" ? colored.cats.map((c) => ({ color: colored.colors[c], label: c })) : mode === "zones" ? [{ color: "#e8f5ee", label: "valeur faible" }, { color: "#064e35", label: `valeur forte (${fmt(cho.max)})` }] : [{ color: "#c2410c", label: "plus foncé = plus d'enquêtes" }];
-  const svg = () => mapSvg({ title, zones: d.zones, pins: mode === "density" || mode === "zones" ? [] : pins.map((p) => ({ lat: p.lat, lng: p.lng, color: p.color, r: p.radius })), legend, fills: mode === "zones" ? cho.fills : undefined });
-  const png = () => { const s = svg(), img = new Image(); img.onload = () => { const c = document.createElement("canvas"); c.width = 1600; c.height = 1120; const g = c.getContext("2d")!; g.drawImage(img, 0, 0, 1600, 1120); c.toBlob((b) => b && download(`carte_${safe(title)}.png`, b)); }; img.src = URL.createObjectURL(new Blob([s], { type: "image/svg+xml" })); };
-  const geojson = () => download(`carte_${safe(d.title)}.geojson`, new Blob([JSON.stringify({ type: "FeatureCollection", features: colored.pts.map((p) => ({ type: "Feature", properties: { id: p.id, [by]: p.category, valeur: p.value }, geometry: { type: "Point", coordinates: [p.lng, p.lat] } })) })], { type: "application/geo+json" }));
-  void mapRef;
-  if (!located.length) return <Empty><MapIcon className="mx-auto mb-2 text-brand-700" />Aucune soumission géolocalisée dans cette sélection.</Empty>;
-  return (
-    <div className="space-y-3">
-      <div className="card flex flex-wrap items-end gap-3 text-sm">
-        <label>Type de carte<select className="input mt-1 py-2" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-          <option value="points">Points colorés par réponse</option><option value="size">Points proportionnels à une valeur</option><option value="density">Densité (carte de chaleur)</option><option value="zones">Zones colorées (choroplèthe)</option></select></label>
-        {(mode === "points" || mode === "size") && <label>Couleur selon<select className="input mt-1 py-2" value={by} onChange={(e) => setBy(e.target.value)}>{cols.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>}
-        {(mode === "size" || (mode === "zones" && agg !== "count")) && <label>Valeur numérique<select className="input mt-1 py-2" value={num} onChange={(e) => setNum(e.target.value)}>{nums.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>}
-        {mode === "zones" && <label>Mesure<select className="input mt-1 py-2" value={agg} onChange={(e) => setAgg(e.target.value as typeof agg)}><option value="count">Nombre de soumissions</option>{nums.length > 0 && <><option value="mean">Moyenne d'une valeur</option><option value="sum">Somme d'une valeur</option></>}</select></label>}
-        <div className="ml-auto flex gap-2"><button className="btn-light" onClick={png}><ImageIcon size={15} />Image PNG</button><button className="btn-light" onClick={() => download(`carte_${safe(title)}.svg`, new Blob([svg()], { type: "image/svg+xml" }))}><Download size={15} />SVG</button><button className="btn-light" onClick={geojson}><Download size={15} />GeoJSON</button></div>
-      </div>
-      <MapView height="min(65vh, 620px)" zones={d.zones} pins={pins} cells={cells} zoneFills={mode === "zones" ? cho.fills : undefined} fitKey={`${mode}-${by}-${located.length}`} />
-      <div className="flex flex-wrap gap-4 text-xs text-gray-600">{legend.map((l) => <span key={l.label} className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-full" style={{ background: l.color }} />{l.label}</span>)}</div>
-      {mode === "zones" && zoneList.length === 0 && <p className="text-sm text-amber-800">Définissez d'abord des zones d'intervention pour colorer les zones.</p>}
-      <p className="text-xs text-gray-500">{located.length} point(s) affiché(s) sur {d.rows.length} soumission(s). Les images exportées n'incluent pas le fond de carte (pour respecter les licences OpenStreetMap et Google).</p>
     </div>
   );
 }

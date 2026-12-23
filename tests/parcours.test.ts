@@ -207,6 +207,7 @@ describe("Du document au retour de l'administrateur", () => {
     expect(a.status, a.text).toBe(200);
     expect(a.json.rows.length).toBeGreaterThan(0);
     expect(a.json.columns.find((c: any) => c.key === "age").type).toBe("integer");
+    expect(Array.isArray(a.json.geoms)).toBe(true);
     expect(a.json.zones.some((z: any) => z.name === "Zone Nord")).toBe(true);
     expect((await mbao.get(`/api/v1/analyses?formId=${formId}`)).status).toBe(404);
     expect((await agent.get(`/api/v1/analyses?formId=${formId}`)).status).toBe(403);

@@ -20,8 +20,7 @@ export function LegalShell({ title, intro, children, other }: { title: string; i
           <section>
             <h2>Contact</h2>
             <p>Pour toute question ou pour exercer vos droits, adressez-vous à {op.name}
-              {op.email ? <> : <a className="font-semibold text-brand-700 underline" href={`mailto:${op.email}`}>{op.email}</a></> : "."}{op.address ? <> · {op.address}</> : null}</p>
-            {!op.email && <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Les coordonnées de l'exploitant ne sont pas encore renseignées sur ce serveur (variables LEGAL_OPERATOR, LEGAL_EMAIL, LEGAL_ADDRESS).</p>}
+              {op.email ? <> : <a className="font-semibold text-brand-700 underline" href={`mailto:${op.email}`}>{op.email}</a></> : "."}{op.address ? <> · {op.address}</> : null}{op.phone ? <> · WhatsApp / appel : <a className="font-semibold text-brand-700 underline" href={`tel:${op.phone.replace(/\s/g, "")}`}>{op.phone}</a></> : null}</p>
           </section>
         </div>
         <div className="mt-10 flex flex-wrap gap-3 border-t pt-6 text-sm">

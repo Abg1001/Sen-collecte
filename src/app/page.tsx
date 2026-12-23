@@ -3,6 +3,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { ArrowRight, BarChart3, FolderKanban, CheckCircle2, ClipboardCheck, Download, FileInput, FileText, History, Layers, Lock, Map as MapIcon, MapPin, ShieldCheck, Smartphone, UserCog, Users, WifiOff } from "lucide-react";
 import { COOKIE } from "@/lib/auth";
+import { CONTACT } from "@/lib/legal";
 
 export const metadata: Metadata = {
   title: "SEN Collecte : réalisez vos enquêtes de terrain de A à Z",
@@ -200,10 +201,23 @@ export default async function Home() {
         </div>
       </section>
 
+      <section id="contact" className="mx-auto max-w-3xl scroll-mt-20 px-5 pb-20">
+        <div className="card p-6 text-center sm:p-8">
+          <p className="eyebrow">Contact</p>
+          <h2 className="mt-1 font-display text-2xl font-extrabold tracking-tight">Une question, un besoin particulier ?</h2>
+          <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-gray-600">Pour toute information complémentaire (accompagnement, formation, déploiement pour votre commune, ONG ou projet), contactez le concepteur de la plateforme : <strong>{CONTACT.name}</strong>.</p>
+          <div className="mt-5 flex flex-wrap justify-center gap-3">
+            <a href={`https://wa.me/${CONTACT.phoneRaw}`} target="_blank" rel="noopener noreferrer" className="btn">WhatsApp : {CONTACT.phone}</a>
+            <a href={`tel:+${CONTACT.phoneRaw}`} className="btn-light">Appeler</a>
+            <a href={`mailto:${CONTACT.email}`} className="btn-light">{CONTACT.email}</a>
+          </div>
+        </div>
+      </section>
+
       <footer className="border-t border-black/5 bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm text-gray-600">
           <span className="flex items-center gap-2 font-display font-bold text-brand-900"><img src="/logo.svg" alt="" className="h-6 w-6" />SEN Collecte</span>
-          <span>Collecter, géolocaliser, contrôler et valoriser les données.</span>
+          <span className="text-center">Développé par <strong>{CONTACT.name}</strong> · <a className="hover:underline" href={`https://wa.me/${CONTACT.phoneRaw}`}>{CONTACT.phone}</a> · <a className="hover:underline" href={`mailto:${CONTACT.email}`}>{CONTACT.email}</a></span>
           <span className="flex flex-wrap gap-4"><Link href="/confidentialite" className="hover:underline">Confidentialité</Link><Link href="/conditions" className="hover:underline">Conditions</Link><Link href="/login" className="font-semibold text-brand-700 hover:underline">Connexion</Link><Link href="/inscription" className="font-semibold text-brand-700 hover:underline">Créer mon espace</Link></span>
         </div>
       </footer>
