@@ -2,6 +2,9 @@
 export type Release = { version: string; date: string; title: string; items: string[] };
 
 export const CHANGELOG: Release[] = [
+  { version: "1.3.2", date: "2026-12-23", title: "Correctif Analyses", items: [
+    "Correction du chargement des données dans Analyses (requête des géométries simplifiée).",
+  ] },
   { version: "1.3.1", date: "2026-12-23", title: "Cartes avec vrai fond de carte", items: [
     "Les cartes thématiques s'affichent maintenant sur un vrai fond : plan OpenStreetMap, plan clair ou satellite.",
     "Le fond est inclus dans l'image PNG, le SVG et le PDF exportés, avec son crédit.",
